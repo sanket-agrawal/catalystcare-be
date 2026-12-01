@@ -264,6 +264,8 @@ model TherapistProfile {
   
   sessionNotes                        SessionNote[]
 
+  wcvLeads                            WcvLead[]
+
   @@map("therapist_profiles")
 }
 
@@ -1482,4 +1484,30 @@ enum RiskLevel {
   MODERATE
   HIGH
   CRITICAL
+}
+
+enum WcvTriggerType {
+  FIRST_VISIT     @map("first_visit")
+  NINETY_DAYS_GAP @map("ninety_days_gap")
+}
+
+model WcvLead {
+  id            String            @id @default(uuid()) @map("id")
+  name          String
+  email         String
+  phone         String
+  therapistSlug String            @map("therapist_slug")
+  therapistName String?           @map("therapist_name")
+  therapistId   String?           @map("therapist_id")
+  therapist     TherapistProfile? @relation(fields: [therapistId], references: [id], onDelete: SetNull)
+  triggerType   WcvTriggerType    @map("trigger_type")
+  source        String            @default("therapist_profile_wcv")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  @@index([therapistSlug])
+  @@index([therapistId])
+  @@index([email])
+  @@index([createdAt])
+  @@map("wcv_leads")
 }

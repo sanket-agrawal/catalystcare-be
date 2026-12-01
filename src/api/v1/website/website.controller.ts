@@ -7,7 +7,9 @@ import {
   fetchCategoryBySlugService,
   fetchTherapistBySlugService,
   createSlotNotificationRequestService,
+  createWcvLeadService,
 } from "./website.service";
+import { createWcvLeadSchema } from "./website.dto";
 
 export const fetchAllCategories = async (req: Request, res: Response) => {
   try {
@@ -114,5 +116,28 @@ export const requestSlotNotification = async (req: Request, res: Response) => {
     } else {
       res.status(500).json(new ApiResponse(false, 500, "Internal Server Error"));
     }
+  }
+};
+
+export const createWcvLead = async (req: Request, res: Response) => {
+  try {
+    const parsed = createWcvLeadSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const message =
+        parsed.error.issues.map((issue) => issue.message).join("; ") || "Validation error";
+      return res.status(400).json(new ApiResponse(false, 400, message));
+    }
+
+    const lead = await createWcvLeadService(parsed.data);
+
+    return res.status(201).json(new ApiResponse(true, 201, "Lead submitted successfully", lead));
+  } catch (error) {
+    console.log("Error creating WCV lead:", error);
+    if (error instanceof ApiError) {
+      return res
+        .status(error.statusCode)
+        .json(new ApiResponse(false, error.statusCode, error.message));
+    }
+    return res.status(500).json(new ApiResponse(false, 500, "Internal Server Error"));
   }
 };

@@ -5,6 +5,7 @@ import {
   fetchTherapistBySlug,
   fetchTherapistProfiles,
   requestSlotNotification,
+  createWcvLead,
 } from "./website.controller";
 import { createContact } from "../../../infrastructure/mongodb/controllers/contact.controller";
 import assessmentRoutes from "./assessments/assessment.routes";
@@ -32,6 +33,7 @@ router.post(
 );
 router.get("/coupons", clientCouponController.getWebsiteCoupons);
 router.post("/contact", createContact);
+router.post("/wcv-leads", createWcvLead);
 router.use("/assessments", assessmentRoutes);
 router.use("/webinars", webinarRoutes);
 

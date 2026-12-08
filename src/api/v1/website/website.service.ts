@@ -1,9 +1,11 @@
 import ApiError from "../../../shared/utils/ApiError";
 import { prisma } from "../../../infrastructure/prisma/client";
+import { WcvTriggerType } from "@prisma/client";
 import { serverConfig } from "../../../shared/config/server.config";
 import { DateTime } from "luxon";
 import {
   AvailabilitySlotType,
+  CreateWcvLeadInput,
   ProcessedSlot,
   SlotGroupByDate,
   SlotNotificationRequestPayload,
@@ -755,5 +757,56 @@ export const notifyPendingSlotSubscribersService = async (therapistId: string) =
   } catch (error) {
     console.error("Error notifying pending slot subscribers:", error);
     return { notifiedCount: 0 };
+  }
+};
+
+const WCV_TRIGGER_TYPE_MAP: Record<CreateWcvLeadInput["triggerType"], WcvTriggerType> = {
+  first_visit: WcvTriggerType.FIRST_VISIT,
+  ninety_days_gap: WcvTriggerType.NINETY_DAYS_GAP,
+};
+
+export const createWcvLeadService = async (payload: CreateWcvLeadInput) => {
+  try {
+    const therapist = await prisma.therapistProfile.findFirst({
+      where: { slug: payload.therapistSlug },
+      select: {
+        id: true,
+        user: {
+          select: {
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+
+    const resolvedTherapistName =
+      payload.therapistName ||
+      (therapist?.user
+        ? `${therapist.user.firstName} ${therapist.user.lastName}`.trim() || undefined
+        : undefined);
+
+    const lead = await prisma.wcvLead.create({
+      data: {
+        name: payload.name,
+        email: payload.email,
+        phone: payload.phone,
+        therapistSlug: payload.therapistSlug,
+        therapistName: resolvedTherapistName ?? null,
+        therapistId: therapist?.id ?? null,
+        triggerType: WCV_TRIGGER_TYPE_MAP[payload.triggerType],
+        source: payload.source,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    return {
+      id: lead.id,
+    };
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(500, (error as Error).message || "Failed to save lead");
   }
 };

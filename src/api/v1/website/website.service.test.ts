@@ -1,6 +1,11 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { getAllCategories, fetchCategoryBySlugService } from "./website.service";
+import {
+  getAllCategories,
+  fetchCategoryBySlugService,
+  createWcvLeadService,
+} from "./website.service";
 import { prisma } from "../../../infrastructure/prisma/client";
+import { WcvTriggerType } from "@prisma/client";
 
 vi.mock("../../../infrastructure/prisma/client", () => ({
   prisma: {
@@ -11,6 +16,9 @@ vi.mock("../../../infrastructure/prisma/client", () => ({
     therapistProfile: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
+    },
+    wcvLead: {
+      create: vi.fn(),
     },
   },
 }));
@@ -672,6 +680,77 @@ describe("Website Service - Categories & Condition Pages", () => {
 
       const result = await fetchCategoryBySlugService("non-existent-category");
       expect(result).toBeNull();
+    });
+  });
+
+  describe("createWcvLeadService", () => {
+    it("should link therapistId and fallback therapistName when therapist exists by slug", async () => {
+      (prisma.therapistProfile.findFirst as any).mockResolvedValue({
+        id: "therapist-1",
+        user: { firstName: "Yashu", lastName: "Tandon" },
+      });
+      (prisma.wcvLead.create as any).mockResolvedValue({ id: "lead-1" });
+
+      const result = await createWcvLeadService({
+        name: "Rahul Sharma",
+        email: "rahul@example.com",
+        phone: "+91 98765 43210",
+        therapistSlug: "yashu-tandon",
+        triggerType: "first_visit",
+        source: "therapist_profile_wcv",
+      });
+
+      expect(result).toEqual({ id: "lead-1" });
+      expect(prisma.therapistProfile.findFirst).toHaveBeenCalledWith({
+        where: { slug: "yashu-tandon" },
+        select: {
+          id: true,
+          user: { select: { firstName: true, lastName: true } },
+        },
+      });
+      expect(prisma.wcvLead.create).toHaveBeenCalledWith({
+        data: {
+          name: "Rahul Sharma",
+          email: "rahul@example.com",
+          phone: "+91 98765 43210",
+          therapistSlug: "yashu-tandon",
+          therapistName: "Yashu Tandon",
+          therapistId: "therapist-1",
+          triggerType: WcvTriggerType.FIRST_VISIT,
+          source: "therapist_profile_wcv",
+        },
+        select: { id: true },
+      });
+    });
+
+    it("should still create lead when therapist is not found by slug and map ninety_days_gap", async () => {
+      (prisma.therapistProfile.findFirst as any).mockResolvedValue(null);
+      (prisma.wcvLead.create as any).mockResolvedValue({ id: "lead-2" });
+
+      const result = await createWcvLeadService({
+        name: "Priya",
+        email: "priya@example.com",
+        phone: "9876543210",
+        therapistSlug: "unknown-slug",
+        therapistName: "Dr. Unknown",
+        triggerType: "ninety_days_gap",
+        source: "therapist_profile_wcv",
+      });
+
+      expect(result).toEqual({ id: "lead-2" });
+      expect(prisma.wcvLead.create).toHaveBeenCalledWith({
+        data: {
+          name: "Priya",
+          email: "priya@example.com",
+          phone: "9876543210",
+          therapistSlug: "unknown-slug",
+          therapistName: "Dr. Unknown",
+          therapistId: null,
+          triggerType: WcvTriggerType.NINETY_DAYS_GAP,
+          source: "therapist_profile_wcv",
+        },
+        select: { id: true },
+      });
     });
   });
 });

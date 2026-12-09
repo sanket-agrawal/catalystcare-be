@@ -42,15 +42,32 @@ export const formatToIST = (date: Date | string) => {
 };
 
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE_OR_DATETIME_REGEX =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * Validate an ISO 8601 date (YYYY-MM-DD) or datetime query string.
+ */
+export function isValidIsoQueryDate(value: string): boolean {
+  if (!ISO_DATE_OR_DATETIME_REGEX.test(value)) return false;
+  if (DATE_ONLY_REGEX.test(value)) {
+    return DateTime.fromISO(value, { zone: "Asia/Kolkata" }).isValid;
+  }
+  return DateTime.fromISO(value, { zone: "Asia/Kolkata", setZone: true }).isValid;
+}
 
 /**
  * Parse a query date or ISO datetime string into a UTC Date.
- * Date-only values (YYYY-MM-DD) are interpreted in Asia/Kolkata.
+ * Date-only values (YYYY-MM-DD) and timezone-naive ISO datetimes are interpreted in Asia/Kolkata.
  */
 export function parseQueryDate(value: string, boundary: "start" | "end"): Date {
   if (DATE_ONLY_REGEX.test(value)) {
     const dt = DateTime.fromISO(value, { zone: "Asia/Kolkata" });
     return (boundary === "start" ? dt.startOf("day") : dt.endOf("day")).toUTC().toJSDate();
+  }
+  const dt = DateTime.fromISO(value, { zone: "Asia/Kolkata", setZone: true });
+  if (dt.isValid) {
+    return dt.toUTC().toJSDate();
   }
   return new Date(value);
 }

@@ -11,6 +11,12 @@ import {
   assessmentSubmissionsByIdQuerySchema,
 } from "./assessment.dto";
 
+function sanitizeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const str = String(value);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
 export const assessmentController = {
   createAssessment: async (req: Request, res: Response) => {
     try {
@@ -117,31 +123,41 @@ export const assessmentController = {
         const data = await assessmentService.listSubmissions({
           ...query,
           assessmentId,
-          uniqueEmails: false,
         });
         return res
           .status(200)
           .json(new ApiResponse(true, 200, "Assessment submissions fetched successfully", data));
       }
 
-      const submissions = await assessmentService.fetchSubmissionsById(assessmentId);
-
-      if (!submissions.length) {
-        return res.status(404).json(new ApiResponse(false, 404, "No submissions found"));
-      }
+      const submissions = await assessmentService.fetchSubmissionsById(assessmentId, {
+        search: query.search,
+        primaryZone: query.primaryZone,
+        fromDate: query.fromDate,
+        toDate: query.toDate,
+        sortOrder: query.sortOrder,
+        uniqueEmails: query.uniqueEmails,
+      });
 
       type SubmissionRow = (typeof submissions)[number];
 
       const getZoneEntry = (row: SubmissionRow) => {
-        if (!row.primaryZone || !row.scores || typeof row.scores !== "object") return undefined;
+        if (
+          !row.primaryZone ||
+          !row.scores ||
+          typeof row.scores !== "object" ||
+          Array.isArray(row.scores) ||
+          !Object.prototype.hasOwnProperty.call(row.scores, row.primaryZone)
+        ) {
+          return undefined;
+        }
         return (row.scores as Record<string, { scaledScore?: number; label?: string }>)[
           row.primaryZone
         ];
       };
 
       const fields = [
-        { label: "email", value: "email" },
-        { label: "name", value: (row: SubmissionRow) => row.name ?? "" },
+        { label: "email", value: (row: SubmissionRow) => sanitizeCsvCell(row.email) },
+        { label: "name", value: (row: SubmissionRow) => sanitizeCsvCell(row.name) },
         {
           label: "score",
           value: (row: SubmissionRow) =>
@@ -149,11 +165,11 @@ export const assessmentController = {
         },
         {
           label: "dominant area",
-          value: (row: SubmissionRow) => row.primaryZone ?? row.dominantArea ?? "",
+          value: (row: SubmissionRow) => sanitizeCsvCell(row.primaryZone ?? row.dominantArea),
         },
         {
           label: "severity label",
-          value: (row: SubmissionRow) => getZoneEntry(row)?.label ?? "",
+          value: (row: SubmissionRow) => sanitizeCsvCell(getZoneEntry(row)?.label),
         },
         {
           label: "Submitted At (IST)",

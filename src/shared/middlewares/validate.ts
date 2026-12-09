@@ -25,7 +25,10 @@ export const validateRequest =
 export function parseWithSchema<T extends ZodType>(schema: T, input: unknown): zInfer<T> {
   const result = schema.safeParse(input ?? {});
   if (!result.success) {
-    const message = result.error.issues.map((i) => i.message).join("; ") || "Validation failed";
+    const message =
+      result.error.issues
+        .map((i) => (i.path.length > 0 ? `${i.path.join(".")}: ${i.message}` : i.message))
+        .join("; ") || "Validation failed";
     throw new ApiError(400, message);
   }
   return result.data;

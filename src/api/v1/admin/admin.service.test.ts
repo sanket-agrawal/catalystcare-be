@@ -254,10 +254,7 @@ describe("Admin Service", () => {
         },
       ];
       (prisma.user.findMany as any).mockResolvedValue(mockUsers);
-      (prisma.user.count as any)
-        .mockResolvedValueOnce(1)
-        .mockResolvedValueOnce(1)
-        .mockResolvedValueOnce(0);
+      (prisma.user.count as any).mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
       const result = await adminService.listUsers({
         role: "ALL",
@@ -273,7 +270,7 @@ describe("Admin Service", () => {
           where: expect.objectContaining({ role: { in: ["CLIENT", "THERAPIST"] } }),
           skip: 0,
           take: 20,
-          orderBy: { lastLogin: "desc" },
+          orderBy: [{ lastLogin: "desc" }, { id: "asc" }],
         })
       );
       const findManyArg = (prisma.user.findMany as any).mock.calls[0][0];
@@ -313,7 +310,7 @@ describe("Admin Service", () => {
           }),
           skip: 10,
           take: 10,
-          orderBy: { createdAt: "asc" },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         })
       );
     });
@@ -332,10 +329,7 @@ describe("Admin Service", () => {
         },
       ];
       (prisma.wcvLead.findMany as any).mockResolvedValue(mockLeads);
-      (prisma.wcvLead.count as any)
-        .mockResolvedValueOnce(1)
-        .mockResolvedValueOnce(1)
-        .mockResolvedValueOnce(2);
+      (prisma.wcvLead.count as any).mockResolvedValueOnce(1).mockResolvedValueOnce(2);
 
       const result = await adminService.listWcvLeads({
         triggerType: "first_visit",
@@ -351,6 +345,7 @@ describe("Admin Service", () => {
             triggerType: WcvTriggerType.FIRST_VISIT,
             OR: expect.arrayContaining([{ email: { contains: "ananya", mode: "insensitive" } }]),
           }),
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         })
       );
       expect(result).toEqual({

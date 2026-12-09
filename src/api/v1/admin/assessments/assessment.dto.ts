@@ -1,16 +1,20 @@
 import { z } from "zod";
 import { hasValidDateRange, optionalTrimmedString, paginationQueryFields } from "../admin.dto";
 
+const submissionFilterFields = {
+  search: optionalTrimmedString(120),
+  primaryZone: optionalTrimmedString(100),
+  uniqueEmails: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((val) => val === "true"),
+  ...paginationQueryFields,
+};
+
 export const adminAssessmentSubmissionsQuerySchema = z
   .object({
     assessmentId: z.string().uuid({ message: "Invalid assessmentId format" }).optional(),
-    search: optionalTrimmedString(120),
-    primaryZone: optionalTrimmedString(100),
-    uniqueEmails: z
-      .enum(["true", "false"])
-      .optional()
-      .transform((val) => val === "true"),
-    ...paginationQueryFields,
+    ...submissionFilterFields,
   })
   .refine(hasValidDateRange, {
     message: "fromDate cannot be after toDate",
@@ -26,9 +30,7 @@ export const assessmentIdParamSchema = z.object({
 export const assessmentSubmissionsByIdQuerySchema = z
   .object({
     format: z.enum(["csv", "json"]).optional().default("csv"),
-    search: optionalTrimmedString(120),
-    primaryZone: optionalTrimmedString(100),
-    ...paginationQueryFields,
+    ...submissionFilterFields,
   })
   .refine(hasValidDateRange, {
     message: "fromDate cannot be after toDate",

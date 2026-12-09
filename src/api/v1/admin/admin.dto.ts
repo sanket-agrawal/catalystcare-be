@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidIsoQueryDate, parseQueryDate } from "../../../shared/lib/date";
 
 export enum TherapistProfileStatus {
   APPROVED = "APPROVED",
@@ -47,7 +48,7 @@ export const optionalDateStringSchema = z
   .trim()
   .optional()
   .transform((val) => (val && val.length > 0 ? val : undefined))
-  .refine((val) => val === undefined || !Number.isNaN(Date.parse(val)), {
+  .refine((val) => val === undefined || isValidIsoQueryDate(val), {
     message: "Invalid date format. Use ISO 8601 date or datetime",
   });
 
@@ -69,7 +70,10 @@ export const paginationQueryFields = {
 
 export function hasValidDateRange(data: { fromDate?: string; toDate?: string }): boolean {
   if (!data.fromDate || !data.toDate) return true;
-  return Date.parse(data.fromDate) <= Date.parse(data.toDate);
+  if (!isValidIsoQueryDate(data.fromDate) || !isValidIsoQueryDate(data.toDate)) return true;
+  return (
+    parseQueryDate(data.fromDate, "start").getTime() <= parseQueryDate(data.toDate, "end").getTime()
+  );
 }
 
 export const adminUsersQuerySchema = z

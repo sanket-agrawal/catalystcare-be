@@ -146,13 +146,13 @@ describe("Admin Assessments Controller & Service", () => {
   });
 
   describe("assessmentController.fetchSubmissionsById", () => {
-    it("should export CSV with primaryZone and zone scaledScore", async () => {
-      vi.spyOn(assessmentService, "fetchSubmissionsById").mockResolvedValue([
+    it("should export CSV with primaryZone and zone scaledScore and pass filters", async () => {
+      const spy = vi.spyOn(assessmentService, "fetchSubmissionsById").mockResolvedValue([
         {
           id: "sub-1",
           assessmentId: validAssessmentId,
           email: "lead@example.com",
-          name: "Priya",
+          name: "=cmd|' /C calc'!A0",
           assessmentIndex: null,
           dominantArea: null,
           primaryZone: "ENERGY",
@@ -163,16 +163,44 @@ describe("Admin Assessments Controller & Service", () => {
         },
       ] as any);
       mockReq.params = { assessmentId: validAssessmentId };
+      mockReq.query = {
+        search: "lead",
+        primaryZone: "ENERGY",
+        fromDate: "2026-12-01",
+        sortOrder: "asc",
+        uniqueEmails: "true",
+      };
+
+      await assessmentController.fetchSubmissionsById(mockReq as Request, mockRes as Response);
+
+      expect(spy).toHaveBeenCalledWith(validAssessmentId, {
+        search: "lead",
+        primaryZone: "ENERGY",
+        fromDate: "2026-12-01",
+        toDate: undefined,
+        sortOrder: "asc",
+        uniqueEmails: true,
+      });
+      expect(mockRes.setHeader).toHaveBeenCalledWith("Content-Type", "text/csv");
+      expect(mockRes.status).toHaveBeenCalledWith(200);
+      const csvOutput = (mockRes.send as any).mock.calls[0][0] as string;
+      expect(csvOutput).toContain("lead@example.com");
+      expect(csvOutput).toContain("'=cmd|");
+      expect(csvOutput).toContain("75");
+      expect(csvOutput).toContain("ENERGY");
+      expect(csvOutput).toContain("Strong strain");
+    });
+
+    it("should export header-only CSV when assessment exists with 0 matching submissions", async () => {
+      vi.spyOn(assessmentService, "fetchSubmissionsById").mockResolvedValue([]);
+      mockReq.params = { assessmentId: validAssessmentId };
 
       await assessmentController.fetchSubmissionsById(mockReq as Request, mockRes as Response);
 
       expect(mockRes.setHeader).toHaveBeenCalledWith("Content-Type", "text/csv");
       expect(mockRes.status).toHaveBeenCalledWith(200);
       const csvOutput = (mockRes.send as any).mock.calls[0][0] as string;
-      expect(csvOutput).toContain("lead@example.com");
-      expect(csvOutput).toContain("75");
-      expect(csvOutput).toContain("ENERGY");
-      expect(csvOutput).toContain("Strong strain");
+      expect(csvOutput).toContain('"email"');
     });
 
     it("should return JSON when format=json is passed", async () => {
@@ -201,6 +229,43 @@ describe("Admin Assessments Controller & Service", () => {
       await assessmentController.fetchSubmissionsById(mockReq as Request, mockRes as Response);
 
       expect(mockRes.status).toHaveBeenCalledWith(400);
+    });
+  });
+
+  describe("assessmentService.fetchSubmissionsById", () => {
+    it("should throw 404 when assessment does not exist", async () => {
+      (prisma.assessment.findUnique as any).mockResolvedValue(null);
+
+      await expect(assessmentService.fetchSubmissionsById(validAssessmentId)).rejects.toThrow(
+        ApiError
+      );
+      expect(prisma.assessmentSubmission.findMany).not.toHaveBeenCalled();
+    });
+
+    it("should apply filters and distinct emails when fetching submissions for CSV", async () => {
+      (prisma.assessment.findUnique as any).mockResolvedValue({ id: validAssessmentId });
+      (prisma.assessmentSubmission.findMany as any).mockResolvedValue([]);
+
+      await assessmentService.fetchSubmissionsById(validAssessmentId, {
+        search: "priya",
+        primaryZone: "ENERGY",
+        fromDate: "2026-12-01",
+        sortOrder: "asc",
+        uniqueEmails: true,
+      });
+
+      expect(prisma.assessmentSubmission.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            assessmentId: validAssessmentId,
+            primaryZone: { equals: "ENERGY", mode: "insensitive" },
+            createdAt: { gte: expect.any(Date) },
+            OR: expect.arrayContaining([{ email: { contains: "priya", mode: "insensitive" } }]),
+          }),
+          distinct: ["email"],
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        })
+      );
     });
   });
 });

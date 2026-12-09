@@ -13,6 +13,8 @@ import {
 } from "../../../../shared/lib/scoring";
 import { generateResultsEmailHTML } from "../../../../shared/email-templates/result";
 import { zoneInsights } from "../../../../shared/lib/assessment.scoring";
+import { buildDateRangeFilter } from "../../../../shared/lib/date";
+import { AdminAssessmentSubmissionsQuery } from "./assessment.dto";
 
 interface AssessmentGuidelines {
   does: string[];
@@ -176,8 +178,14 @@ export const assessmentService = {
         id: true,
         slug: true,
         isActive: true,
+        totalTakers: true,
         createdAt: true,
         description: true,
+        _count: {
+          select: {
+            submissions: true,
+          },
+        },
         questions: {
           orderBy: { order: "asc" },
           select: {
@@ -551,13 +559,118 @@ export const assessmentService = {
     // };
   },
 
+  async listSubmissions(query: AdminAssessmentSubmissionsQuery) {
+    try {
+      const { page, limit, sortOrder, uniqueEmails } = query;
+      const skip = (page - 1) * limit;
+
+      if (query.assessmentId) {
+        const assessment = await prisma.assessment.findUnique({
+          where: { id: query.assessmentId },
+          select: { id: true },
+        });
+        if (!assessment) {
+          throw new ApiError(404, "Assessment not found");
+        }
+      }
+
+      const where: Record<string, any> = {};
+
+      if (query.assessmentId) {
+        where.assessmentId = query.assessmentId;
+      }
+
+      if (query.primaryZone) {
+        where.primaryZone = { equals: query.primaryZone, mode: "insensitive" };
+      }
+
+      const dateRange = buildDateRangeFilter(query.fromDate, query.toDate);
+      if (dateRange) {
+        where.createdAt = dateRange;
+      }
+
+      if (query.search) {
+        where.OR = [
+          { email: { contains: query.search, mode: "insensitive" } },
+          { name: { contains: query.search, mode: "insensitive" } },
+          { primaryZone: { contains: query.search, mode: "insensitive" } },
+          { dominantArea: { contains: query.search, mode: "insensitive" } },
+        ];
+      }
+
+      const [submissions, totalSubmissions, distinctEmails] = await Promise.all([
+        prisma.assessmentSubmission.findMany({
+          where,
+          ...(uniqueEmails ? { distinct: ["email"] as const } : {}),
+          skip,
+          take: limit,
+          orderBy: { createdAt: sortOrder },
+          select: {
+            id: true,
+            assessmentId: true,
+            email: true,
+            name: true,
+            assessmentIndex: true,
+            dominantArea: true,
+            primaryZone: true,
+            scores: true,
+            createdAt: true,
+            assessment: {
+              select: {
+                id: true,
+                title: true,
+                slug: true,
+              },
+            },
+          },
+        }),
+        prisma.assessmentSubmission.count({ where }),
+        prisma.assessmentSubmission.findMany({
+          where,
+          distinct: ["email"],
+          select: { email: true },
+        }),
+      ]);
+
+      const uniqueEmailCount = distinctEmails.length;
+      const total = uniqueEmails ? uniqueEmailCount : totalSubmissions;
+
+      return {
+        submissions,
+        summary: {
+          totalSubmissions,
+          uniqueEmailCount,
+        },
+        meta: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, "Failed to fetch submissions");
+    }
+  },
+
   async fetchSubmissionsById(assessmentId: string) {
     try {
       const submissions = await prisma.assessmentSubmission.findMany({
         where: { assessmentId },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          assessmentId: true,
+          email: true,
+          name: true,
+          assessmentIndex: true,
+          dominantArea: true,
+          primaryZone: true,
+          scores: true,
+          createdAt: true,
+        },
       });
-
-      console.log(submissions);
 
       return submissions;
     } catch (error) {

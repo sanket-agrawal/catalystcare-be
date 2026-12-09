@@ -6,6 +6,18 @@ import {
   setRefreshTokenCookie,
   clearRefreshTokenCookie,
 } from "../../../shared/utils/refreshToken.service";
+import { parseWithSchema } from "../../../shared/middlewares/validate";
+import { adminUsersQuerySchema, adminWcvLeadsQuerySchema } from "./admin.dto";
+
+function handleAdminError(res: Response, label: string, error: unknown) {
+  console.log(label, error);
+  if (error instanceof ApiError) {
+    return res
+      .status(error.statusCode)
+      .json(new ApiResponse(false, error.statusCode, error.message));
+  }
+  return res.status(500).json(new ApiResponse(false, 500, "Internal Server Error"));
+}
 
 export const adminController = {
   fetchTherapistProfiles: async (req: Request, res: Response) => {
@@ -17,11 +29,7 @@ export const adminController = {
           new ApiResponse(true, 200, "Therapist profiles fetched successfully", therapistProfiles)
         );
     } catch (error) {
-      console.log("Error fetching therapist profiles:", error);
-      if (error instanceof ApiError) {
-        res.status(error.statusCode).json(new ApiResponse(false, error.statusCode, error.message));
-      }
-      res.status(500).json(new ApiResponse(false, 500, "Internal Server Error"));
+      return handleAdminError(res, "Error fetching therapist profiles:", error);
     }
   },
 
@@ -270,6 +278,26 @@ export const adminController = {
     } catch (error) {
       clearRefreshTokenCookie(res);
       res.status(200).json(new ApiResponse(true, 200, "Admin logged out successfully"));
+    }
+  },
+  listUsers: async (req: Request, res: Response) => {
+    try {
+      const query = parseWithSchema(adminUsersQuerySchema, req.query);
+      const data = await adminService.listUsers(query);
+      return res.status(200).json(new ApiResponse(true, 200, "Users fetched successfully", data));
+    } catch (error) {
+      return handleAdminError(res, "Error fetching users:", error);
+    }
+  },
+  listWcvLeads: async (req: Request, res: Response) => {
+    try {
+      const query = parseWithSchema(adminWcvLeadsQuerySchema, req.query);
+      const data = await adminService.listWcvLeads(query);
+      return res
+        .status(200)
+        .json(new ApiResponse(true, 200, "WCV leads fetched successfully", data));
+    } catch (error) {
+      return handleAdminError(res, "Error fetching WCV leads:", error);
     }
   },
 };

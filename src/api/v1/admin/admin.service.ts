@@ -5,7 +5,14 @@ import {
   therapistProfileHoldRemovedTemplate,
   therapistProfileOnHoldTemplate,
 } from "../../../shared/email-templates/admin";
-import { CreateCommissionRateInput, TherapistProfileStatus } from "./admin.dto";
+import {
+  AdminUsersQuery,
+  AdminWcvLeadsQuery,
+  CreateCommissionRateInput,
+  TherapistProfileStatus,
+} from "./admin.dto";
+import { WcvTriggerType } from "@prisma/client";
+import { buildDateRangeFilter } from "../../../shared/lib/date";
 import { emailQueue } from "../../../infrastructure/queues";
 import { emailFromAddress, emailSubjects } from "../../../shared/config/email.config";
 import bcrypt from "bcryptjs";
@@ -32,11 +39,17 @@ export const adminService = {
         include: {
           user: {
             select: {
+              id: true,
               firstName: true,
               lastName: true,
               email: true,
               mobileNumber: true,
               profilePhoto: true,
+              role: true,
+              authProvider: true,
+              isEmailVerified: true,
+              lastLogin: true,
+              createdAt: true,
             },
           },
           categories: {
@@ -475,11 +488,17 @@ export const adminService = {
           serviceAndPrivacyPolicyConsent: true,
           user: {
             select: {
+              id: true,
               firstName: true,
               lastName: true,
               email: true,
               profilePhoto: true,
               mobileNumber: true,
+              role: true,
+              authProvider: true,
+              isEmailVerified: true,
+              lastLogin: true,
+              createdAt: true,
             },
           },
           categories: {
@@ -714,5 +733,239 @@ export const adminService = {
       if (error instanceof ApiError) throw new ApiError(error.statusCode, error.message);
       throw error;
     }
+  },
+
+  listUsers: async (query: AdminUsersQuery) => {
+    const { page, limit, sortBy, sortOrder, dateField } = query;
+    const skip = (page - 1) * limit;
+
+    const baseWhere: Record<string, any> = {};
+
+    if (query.authProvider) {
+      baseWhere.authProvider = query.authProvider;
+    }
+
+    if (query.accountType) {
+      baseWhere.accountType = query.accountType;
+    }
+
+    if (query.isEmailVerified !== undefined) {
+      baseWhere.isEmailVerified = query.isEmailVerified;
+    }
+
+    if (query.therapistStatus) {
+      baseWhere.therapistProfile = { status: query.therapistStatus };
+    }
+
+    const dateRange = buildDateRangeFilter(query.fromDate, query.toDate);
+    if (dateRange) {
+      baseWhere[dateField] = dateRange;
+    }
+
+    if (query.search) {
+      baseWhere.OR = [
+        { firstName: { contains: query.search, mode: "insensitive" } },
+        { lastName: { contains: query.search, mode: "insensitive" } },
+        { email: { contains: query.search, mode: "insensitive" } },
+        { mobileNumber: { contains: query.search, mode: "insensitive" } },
+      ];
+    }
+
+    const where: Record<string, any> = {
+      ...baseWhere,
+      role: query.role === "ALL" ? { in: ["CLIENT", "THERAPIST"] } : query.role,
+    };
+
+    const [users, totalClients, totalTherapists] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ [sortBy]: sortOrder }, { id: "asc" }],
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          mobileNumber: true,
+          role: true,
+          authProvider: true,
+          accountType: true,
+          isExtensionUser: true,
+          isEmailVerified: true,
+          isMobileVerified: true,
+          profilePhoto: true,
+          lastLogin: true,
+          createdAt: true,
+          updatedAt: true,
+          clientProfile: {
+            select: {
+              id: true,
+              ageGroup: true,
+              genderIdentity: true,
+              occupation: true,
+              seekingSupportFor: true,
+              relationShipStatus: true,
+              createdAt: true,
+              _count: {
+                select: {
+                  bookings: true,
+                  programPurchase: true,
+                },
+              },
+            },
+          },
+          therapistProfile: {
+            select: {
+              id: true,
+              slug: true,
+              status: true,
+              professionalTitle: true,
+              sessionFee: true,
+              currency: true,
+              approvedAt: true,
+              createdAt: true,
+              updatedAt: true,
+              _count: {
+                select: {
+                  bookings: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      prisma.user.count({ where: { ...baseWhere, role: "CLIENT" } }),
+      prisma.user.count({ where: { ...baseWhere, role: "THERAPIST" } }),
+    ]);
+
+    const total =
+      query.role === "ALL"
+        ? totalClients + totalTherapists
+        : query.role === "CLIENT"
+          ? totalClients
+          : totalTherapists;
+
+    return {
+      users,
+      counts: {
+        total: totalClients + totalTherapists,
+        totalClients,
+        totalTherapists,
+      },
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  },
+
+  listWcvLeads: async (query: AdminWcvLeadsQuery) => {
+    const { page, limit, sortOrder } = query;
+    const skip = (page - 1) * limit;
+
+    const TRIGGER_TYPE_LOOKUP: Record<string, WcvTriggerType> = {
+      first_visit: WcvTriggerType.FIRST_VISIT,
+      FIRST_VISIT: WcvTriggerType.FIRST_VISIT,
+      ninety_days_gap: WcvTriggerType.NINETY_DAYS_GAP,
+      NINETY_DAYS_GAP: WcvTriggerType.NINETY_DAYS_GAP,
+    };
+
+    const baseWhere: Record<string, any> = {};
+
+    if (query.therapistSlug) {
+      baseWhere.therapistSlug = query.therapistSlug;
+    }
+
+    if (query.source) {
+      baseWhere.source = query.source;
+    }
+
+    const dateRange = buildDateRangeFilter(query.fromDate, query.toDate);
+    if (dateRange) {
+      baseWhere.createdAt = dateRange;
+    }
+
+    if (query.search) {
+      baseWhere.OR = [
+        { name: { contains: query.search, mode: "insensitive" } },
+        { email: { contains: query.search, mode: "insensitive" } },
+        { phone: { contains: query.search, mode: "insensitive" } },
+        { therapistSlug: { contains: query.search, mode: "insensitive" } },
+        { therapistName: { contains: query.search, mode: "insensitive" } },
+      ];
+    }
+
+    const mappedTrigger = query.triggerType ? TRIGGER_TYPE_LOOKUP[query.triggerType] : undefined;
+
+    const where: Record<string, any> = {
+      ...baseWhere,
+      ...(mappedTrigger ? { triggerType: mappedTrigger } : {}),
+    };
+
+    const [leads, firstVisitCount, ninetyDaysGapCount] = await Promise.all([
+      prisma.wcvLead.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ createdAt: sortOrder }, { id: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          therapistSlug: true,
+          therapistName: true,
+          therapistId: true,
+          triggerType: true,
+          source: true,
+          createdAt: true,
+          updatedAt: true,
+          therapist: {
+            select: {
+              id: true,
+              slug: true,
+              professionalTitle: true,
+              user: {
+                select: {
+                  firstName: true,
+                  lastName: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      prisma.wcvLead.count({
+        where: { ...baseWhere, triggerType: WcvTriggerType.FIRST_VISIT },
+      }),
+      prisma.wcvLead.count({
+        where: { ...baseWhere, triggerType: WcvTriggerType.NINETY_DAYS_GAP },
+      }),
+    ]);
+
+    const total =
+      mappedTrigger === WcvTriggerType.FIRST_VISIT
+        ? firstVisitCount
+        : mappedTrigger === WcvTriggerType.NINETY_DAYS_GAP
+          ? ninetyDaysGapCount
+          : firstVisitCount + ninetyDaysGapCount;
+
+    return {
+      leads,
+      counts: {
+        total: firstVisitCount + ninetyDaysGapCount,
+        firstVisitCount,
+        ninetyDaysGapCount,
+      },
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   },
 };

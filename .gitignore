@@ -41,5 +41,6 @@ Thumbs.db
 /src/generated/prisma
 
 # Temporary Dummy Scripts
-prisma/dummy.seed.ts
+prisma/seed.ts
+
 

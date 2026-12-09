@@ -86,6 +86,8 @@ router.get(
   authorizeRoles("ADMIN"),
   fetchAllContactFormSubmissions
 );
+router.get("/users", authenticate, authorizeRoles("ADMIN"), adminController.listUsers);
+router.get("/wcv-leads", authenticate, authorizeRoles("ADMIN"), adminController.listWcvLeads);
 router.use("/assessments", authenticate, authorizeRoles("ADMIN"), assessmentRoutes);
 router.use("/testimonials", authenticate, authorizeRoles("ADMIN"), testimonialRoutes);
 

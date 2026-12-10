@@ -13,6 +13,8 @@ import {
 } from "../../../../shared/lib/scoring";
 import { generateResultsEmailHTML } from "../../../../shared/email-templates/result";
 import { zoneInsights } from "../../../../shared/lib/assessment.scoring";
+import { buildDateRangeFilter } from "../../../../shared/lib/date";
+import { AdminAssessmentSubmissionsQuery, AssessmentSubmissionsByIdQuery } from "./assessment.dto";
 
 interface AssessmentGuidelines {
   does: string[];
@@ -55,6 +57,50 @@ export interface SubmitAssessmentPayload {
   slug: string;
   email: string;
   answers: AssessmentAnswerPayload[];
+}
+
+async function ensureAssessmentExists(assessmentId: string): Promise<void> {
+  const assessment = await prisma.assessment.findUnique({
+    where: { id: assessmentId },
+    select: { id: true },
+  });
+  if (!assessment) {
+    throw new ApiError(404, "Assessment not found");
+  }
+}
+
+function buildSubmissionsWhere(filters: {
+  assessmentId?: string;
+  primaryZone?: string;
+  fromDate?: string;
+  toDate?: string;
+  search?: string;
+}): Record<string, any> {
+  const where: Record<string, any> = {};
+
+  if (filters.assessmentId) {
+    where.assessmentId = filters.assessmentId;
+  }
+
+  if (filters.primaryZone) {
+    where.primaryZone = { equals: filters.primaryZone, mode: "insensitive" };
+  }
+
+  const dateRange = buildDateRangeFilter(filters.fromDate, filters.toDate);
+  if (dateRange) {
+    where.createdAt = dateRange;
+  }
+
+  if (filters.search) {
+    where.OR = [
+      { email: { contains: filters.search, mode: "insensitive" } },
+      { name: { contains: filters.search, mode: "insensitive" } },
+      { primaryZone: { contains: filters.search, mode: "insensitive" } },
+      { dominantArea: { contains: filters.search, mode: "insensitive" } },
+    ];
+  }
+
+  return where;
 }
 
 export const assessmentService = {
@@ -176,8 +222,14 @@ export const assessmentService = {
         id: true,
         slug: true,
         isActive: true,
+        totalTakers: true,
         createdAt: true,
         description: true,
+        _count: {
+          select: {
+            submissions: true,
+          },
+        },
         questions: {
           orderBy: { order: "asc" },
           select: {
@@ -551,16 +603,102 @@ export const assessmentService = {
     // };
   },
 
-  async fetchSubmissionsById(assessmentId: string) {
+  async listSubmissions(query: AdminAssessmentSubmissionsQuery) {
     try {
-      const submissions = await prisma.assessmentSubmission.findMany({
-        where: { assessmentId },
-      });
+      const { page, limit, sortOrder, uniqueEmails } = query;
+      const skip = (page - 1) * limit;
 
-      console.log(submissions);
+      if (query.assessmentId) {
+        await ensureAssessmentExists(query.assessmentId);
+      }
+
+      const where = buildSubmissionsWhere(query);
+
+      const [submissions, totalSubmissions, distinctEmails] = await Promise.all([
+        prisma.assessmentSubmission.findMany({
+          where,
+          ...(uniqueEmails ? { distinct: ["email"] as const } : {}),
+          skip,
+          take: limit,
+          orderBy: [{ createdAt: sortOrder }, { id: "asc" }],
+          select: {
+            id: true,
+            assessmentId: true,
+            email: true,
+            name: true,
+            assessmentIndex: true,
+            dominantArea: true,
+            primaryZone: true,
+            scores: true,
+            createdAt: true,
+            assessment: {
+              select: {
+                id: true,
+                title: true,
+                slug: true,
+              },
+            },
+          },
+        }),
+        prisma.assessmentSubmission.count({ where }),
+        prisma.assessmentSubmission.findMany({
+          where,
+          distinct: ["email"],
+          select: { email: true },
+        }),
+      ]);
+
+      const uniqueEmailCount = distinctEmails.length;
+      const total = uniqueEmails ? uniqueEmailCount : totalSubmissions;
+
+      return {
+        submissions,
+        summary: {
+          totalSubmissions,
+          uniqueEmailCount,
+        },
+        meta: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(500, "Failed to fetch submissions");
+    }
+  },
+
+  async fetchSubmissionsById(
+    assessmentId: string,
+    filters: Partial<Omit<AssessmentSubmissionsByIdQuery, "format">> = {}
+  ) {
+    try {
+      await ensureAssessmentExists(assessmentId);
+
+      const where = buildSubmissionsWhere({ ...filters, assessmentId });
+
+      const submissions = await prisma.assessmentSubmission.findMany({
+        where,
+        ...(filters.uniqueEmails ? { distinct: ["email"] as const } : {}),
+        orderBy: [{ createdAt: filters.sortOrder ?? "desc" }, { id: "asc" }],
+        select: {
+          id: true,
+          assessmentId: true,
+          email: true,
+          name: true,
+          assessmentIndex: true,
+          dominantArea: true,
+          primaryZone: true,
+          scores: true,
+          createdAt: true,
+        },
+      });
 
       return submissions;
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(500, "Failed to fetch submissions");
     }
   },

@@ -38,10 +38,20 @@ describe("infrastructure/email", () => {
       expect(result.text).toBe("Hello Team & Co (2 < 5)\nLine 2");
     });
 
-    it("preserves HTML content and strips tags for text fallback", () => {
-      const result = prepareEmailBody("<p>Hello <strong>World</strong></p>");
-      expect(result.html).toBe("<p>Hello <strong>World</strong></p>");
-      expect(result.text).toBe("Hello World");
+    it("preserves HTML content, strips head/style/script and tags, and decodes entities for text fallback", () => {
+      const result = prepareEmailBody(
+        "<!DOCTYPE html><html><head><title>Ignored</title><style>body { color: red; }</style></head><body><p>Hello &amp; <strong>World</strong></p></body></html>"
+      );
+      expect(result.html).toContain("<style>body { color: red; }</style>");
+      expect(result.text).toBe("Hello & World");
+    });
+
+    it("does not misclassify plain text with angle brackets as HTML", () => {
+      const result = prepareEmailBody("Choose <option A> or verify x<y and y>z\nNext line");
+      expect(result.html).toContain(
+        "Choose &lt;option A&gt; or verify x&lt;y and y&gt;z<br />Next line"
+      );
+      expect(result.text).toBe("Choose <option A> or verify x<y and y>z\nNext line");
     });
   });
 
@@ -161,6 +171,71 @@ describe("infrastructure/email", () => {
       expect(resendMocks.batchSend.mock.calls[1][0]).toHaveLength(5);
       expect(sleepFn).toHaveBeenCalledWith(600);
       expect(result).toEqual({ sentCount: 105, failedCount: 0, failures: [] });
+    });
+
+    it("accounts for missing accepted IDs when batch returns fewer IDs than non-error items", async () => {
+      const sleepFn = vi.fn().mockResolvedValue(undefined);
+      resendMocks.batchSend.mockResolvedValue({
+        data: {
+          data: [{ id: "id-1" }],
+          errors: [],
+        },
+        error: null,
+      });
+
+      const result = await sendEmailBatch(
+        [
+          { to: "a@example.com", subject: "Hi", body: "Hello", sender },
+          { to: "b@example.com", subject: "Hi", body: "Hello", sender },
+          { to: "c@example.com", subject: "Hi", body: "Hello", sender },
+        ],
+        { sleepFn, delayMs: 0 }
+      );
+
+      expect(result).toEqual({
+        sentCount: 1,
+        failedCount: 2,
+        failures: [
+          { email: "b@example.com", error: "Resend batch did not return an accepted email ID" },
+          { email: "c@example.com", error: "Resend batch did not return an accepted email ID" },
+        ],
+      });
+    });
+
+    it("returns failures instead of throwing when sender email is invalid in batch mode", async () => {
+      const result = await sendEmailBatch([
+        { to: "a@example.com", subject: "Hi", body: "Hello", sender: { name: "X", email: "" } },
+        { to: "b@example.com", subject: "Hi", body: "Hello", sender: { name: "X", email: "" } },
+      ]);
+
+      expect(resendMocks.batchSend).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        sentCount: 0,
+        failedCount: 2,
+        failures: [
+          { email: "a@example.com", error: "Sender email address is required" },
+          { email: "b@example.com", error: "Sender email address is required" },
+        ],
+      });
+    });
+
+    it("retries transient fetch/network errors in batch mode", async () => {
+      const sleepFn = vi.fn().mockResolvedValue(undefined);
+      resendMocks.batchSend.mockRejectedValueOnce(new Error("fetch failed")).mockResolvedValueOnce({
+        data: { data: [{ id: "id-1" }, { id: "id-2" }], errors: [] },
+        error: null,
+      });
+
+      const result = await sendEmailBatch(
+        [
+          { to: "a@example.com", subject: "Hi", body: "Hello", sender },
+          { to: "b@example.com", subject: "Hi", body: "Hello", sender },
+        ],
+        { sleepFn, delayMs: 0, maxRetries: 1 }
+      );
+
+      expect(sleepFn).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ sentCount: 2, failedCount: 0, failures: [] });
     });
   });
 });

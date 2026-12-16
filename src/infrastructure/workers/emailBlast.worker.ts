@@ -147,6 +147,7 @@ export const processEmailBlastJob = async (job: Job<BlastData>) => {
 
 export const emailBlastWorker = new Worker<BlastData>("email-blast-queue", processEmailBlastJob, {
   connection: redisConnection,
+  lockDuration: 5 * 60 * 1000,
 });
 
 emailBlastWorker.on("completed", (job, result) => {

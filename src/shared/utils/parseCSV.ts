@@ -12,16 +12,19 @@ const parseCSVStream = (stream: NodeJS.ReadableStream): Promise<string[]> =>
     let settled = false;
     let hasEmailColumn = false;
 
+    let parser: ReturnType<typeof csv> | undefined;
+
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
+      parser?.destroy();
       if ("destroy" in stream && typeof stream.destroy === "function") {
         stream.destroy();
       }
       reject(err);
     };
 
-    const parser = stream.pipe(
+    parser = stream.pipe(
       csv({
         mapHeaders: ({ header }) =>
           header

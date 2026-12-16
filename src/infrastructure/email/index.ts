@@ -71,13 +71,30 @@ const escapeHtml = (input: string): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+const HTML_TAG_REGEX =
+  /<\/?(?:p|div|span|br|hr|h[1-6]|ul|ol|li|a|strong|b|em|i|u|s|del|mark|small|sup|sub|blockquote|code|pre|table|thead|tbody|tfoot|caption|tr|th|td|img|html|head|body|style|script|title|meta|link|section|article|header|footer|nav|main|aside|center|font|details|summary|figure|figcaption|dl|dt|dd|address|abbr|kbd)\b[^>]*>|<!DOCTYPE\b[^>]*>/i;
+
+const decodeBasicEntities = (input: string): string =>
+  input
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+
 export const prepareEmailBody = (body: string): { html: string; text?: string } => {
-  const hasHtmlTags = /<[a-z][\s\S]*>/i.test(body);
+  const hasHtmlTags = HTML_TAG_REGEX.test(body);
   if (hasHtmlTags) {
-    const plainText = body
+    const stripped = body
+      .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
       .replace(/<\s*br\s*\/?>/gi, "\n")
       .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
-      .replace(/<[^>]+>/g, "")
+      .replace(/<[^>]+>/g, "");
+
+    const plainText = decodeBasicEntities(stripped)
       .replace(/[ \t]+\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
       .trim();
@@ -94,13 +111,23 @@ export const prepareEmailBody = (body: string): { html: string; text?: string } 
   };
 };
 
+const RETRYABLE_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "ECONNREFUSED",
+]);
+
 const isRetryableError = (name?: string, message?: string): boolean => {
-  if (name && RETRYABLE_RESEND_ERROR_NAMES.has(name)) {
+  if (name && (RETRYABLE_RESEND_ERROR_NAMES.has(name) || RETRYABLE_NETWORK_CODES.has(name))) {
     return true;
   }
   if (
     message &&
-    /\b(429|rate[_\s-]?limit|too many requests|timeout|temporarily)\b/i.test(message)
+    /\b(429|rate[_\s-]?limit|too many requests|timeout|timed out|temporarily|econnreset|etimedout|eai_again|fetch failed|socket hang up)\b/i.test(
+      message
+    )
   ) {
     return true;
   }
@@ -219,16 +246,26 @@ export const sendEmailBatch = async (
     }
 
     const chunk = messages.slice(offset, offset + chunkSize);
-    const payload = chunk.map((msg) => {
-      const { html, text } = prepareEmailBody(msg.body);
-      return {
-        from: formatFrom(msg.sender),
-        to: msg.to,
-        subject: msg.subject,
-        html,
-        ...(text ? { text } : {}),
-      };
-    });
+
+    let payload;
+    try {
+      payload = chunk.map((msg) => {
+        const { html, text } = prepareEmailBody(msg.body);
+        return {
+          from: formatFrom(msg.sender),
+          to: msg.to,
+          subject: msg.subject,
+          html,
+          ...(text ? { text } : {}),
+        };
+      });
+    } catch (error) {
+      const errMessage = (error as Error).message || "Invalid email payload";
+      for (const msg of chunk) {
+        failures.push({ email: msg.to, error: errMessage });
+      }
+      continue;
+    }
 
     let chunkHandled = false;
 
@@ -259,8 +296,12 @@ export const sendEmailBatch = async (
           ? result.data.data.filter((item) => Boolean(item?.id)).length
           : 0;
         const batchErrors = Array.isArray(result?.data?.errors) ? result.data.errors : [];
+        const failedIndices = new Set<number>();
 
         for (const batchErr of batchErrors) {
+          if (typeof batchErr.index === "number") {
+            failedIndices.add(batchErr.index);
+          }
           const failedMsg = chunk[batchErr.index];
           failures.push({
             email: failedMsg?.to ?? `index:${batchErr.index}`,
@@ -268,22 +309,28 @@ export const sendEmailBatch = async (
           });
         }
 
-        if (acceptedCount === 0 && batchErrors.length === 0) {
-          for (const msg of chunk) {
+        const nonErrorIndices = chunk.map((_, idx) => idx).filter((idx) => !failedIndices.has(idx));
+        const cappedAccepted = Math.min(acceptedCount, nonErrorIndices.length);
+        sentCount += cappedAccepted;
+
+        if (cappedAccepted < nonErrorIndices.length) {
+          const fallbackError =
+            cappedAccepted === 0 && batchErrors.length === 0
+              ? "Resend batch returned no accepted email IDs"
+              : "Resend batch did not return an accepted email ID";
+          for (const idx of nonErrorIndices.slice(cappedAccepted)) {
             failures.push({
-              email: msg.to,
-              error: "Resend batch returned no accepted email IDs",
+              email: chunk[idx].to,
+              error: fallbackError,
             });
           }
-        } else {
-          sentCount += acceptedCount;
         }
 
         chunkHandled = true;
         break;
       } catch (error) {
-        const err = error as Error;
-        if (attempt < maxRetries && isRetryableError(undefined, err.message)) {
+        const err = error as Error & { code?: string };
+        if (attempt < maxRetries && isRetryableError(err.code, err.message)) {
           await sleepFn(Math.max(delayMs, 500) * Math.pow(2, attempt));
           continue;
         }

@@ -252,5 +252,33 @@ describe("Email Service", () => {
         message: "Invalid single email address",
       });
     });
+
+    it("should reject whitespace-only subject, content, or reason", async () => {
+      await expect(
+        emailService.emailBlastService({
+          target: "ALL_USERS",
+          subject: "   ",
+          content: "Valid content",
+          reason: "announcement",
+          adminId: "admin-123",
+        })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Target, subject & content, reason are required",
+      });
+
+      await expect(
+        emailService.emailBlastService({
+          target: "ALL_USERS",
+          subject: "Valid subject",
+          content: "   ",
+          reason: "announcement",
+          adminId: "admin-123",
+        })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Target, subject & content, reason are required",
+      });
+    });
   });
 });

@@ -34,16 +34,21 @@ export const emailService = {
     adminId,
   }: EmailBlastPayload) => {
     try {
-      if (!target || !subject || !content || !reason) {
+      const trimmedTarget = target?.trim();
+      const trimmedSubject = subject?.trim();
+      const trimmedReason = reason?.trim();
+      const hasContent = Boolean(content?.trim());
+
+      if (!trimmedTarget || !trimmedSubject || !hasContent || !trimmedReason) {
         throw new ApiError(400, "Target, subject & content, reason are required");
       }
 
-      if (!EMAIL_BLAST_TARGETS.includes(target as EmailBlastTarget)) {
-        throw new ApiError(400, `Invalid email blast target: ${target}`);
+      if (!EMAIL_BLAST_TARGETS.includes(trimmedTarget as EmailBlastTarget)) {
+        throw new ApiError(400, `Invalid email blast target: ${trimmedTarget}`);
       }
 
       let normalizedSingleEmail = singleEmail;
-      if (target === "SINGLE_EMAIL") {
+      if (trimmedTarget === "SINGLE_EMAIL") {
         const trimmed = singleEmail?.trim().toLowerCase();
         if (!trimmed) {
           throw new ApiError(400, "Single email is required for SINGLE_EMAIL target");
@@ -54,14 +59,12 @@ export const emailService = {
         normalizedSingleEmail = trimmed;
       }
 
-      if (target === "CUSTOM_CSV" && !csvFile) {
-        throw new ApiError(400, "CSV file is required for CUSTOM_CSV target");
-      }
-
       let csvEmails: string[] = [];
 
-      if (target === "CUSTOM_CSV") {
-        if (!csvFile) throw new ApiError(400, "CSV file is required");
+      if (trimmedTarget === "CUSTOM_CSV") {
+        if (!csvFile) {
+          throw new ApiError(400, "CSV file is required for CUSTOM_CSV target");
+        }
 
         csvEmails = await parseCSVBuffer(csvFile.buffer);
 
@@ -71,10 +74,10 @@ export const emailService = {
       }
 
       return {
-        reason,
+        reason: trimmedReason,
         singleEmail: normalizedSingleEmail,
-        target,
-        subject,
+        target: trimmedTarget,
+        subject: trimmedSubject,
         content,
         csvEmails,
         adminId,

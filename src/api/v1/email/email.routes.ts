@@ -6,6 +6,15 @@ import multer from "multer";
 
 const router = express.Router();
 
-router.post('/email-blast',authenticate,authorizeRoles('ADMIN'),multer({ storage: multer.memoryStorage() }).single("file"),emailController.emailBlast)
+router.post(
+  "/email-blast",
+  authenticate,
+  authorizeRoles("ADMIN"),
+  multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+  }).single("file"),
+  emailController.emailBlast
+);
 
 export default router;

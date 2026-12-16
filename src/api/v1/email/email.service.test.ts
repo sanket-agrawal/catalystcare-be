@@ -208,5 +208,77 @@ describe("Email Service", () => {
       expect(result.target).toBe("ALL_USERS");
       expect(result.csvEmails).toEqual([]);
     });
+
+    it("should support ALL_THERAPISTS target", async () => {
+      const result = await emailService.emailBlastService({
+        target: "ALL_THERAPISTS",
+        subject: "Therapist Update",
+        content: "Important update",
+        reason: "announcement",
+        adminId: "admin-123",
+      });
+
+      expect(result.target).toBe("ALL_THERAPISTS");
+      expect(result.csvEmails).toEqual([]);
+    });
+
+    it("should throw 400 error for unsupported target", async () => {
+      await expect(
+        emailService.emailBlastService({
+          target: "UNKNOWN_TARGET",
+          subject: "Subject",
+          content: "Content",
+          reason: "test",
+          adminId: "admin-123",
+        })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Invalid email blast target: UNKNOWN_TARGET",
+      });
+    });
+
+    it("should throw 400 error for invalid singleEmail format", async () => {
+      await expect(
+        emailService.emailBlastService({
+          target: "SINGLE_EMAIL",
+          subject: "Subject",
+          content: "Content",
+          reason: "test",
+          adminId: "admin-123",
+          singleEmail: "not-an-email",
+        })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Invalid single email address",
+      });
+    });
+
+    it("should reject whitespace-only subject, content, or reason", async () => {
+      await expect(
+        emailService.emailBlastService({
+          target: "ALL_USERS",
+          subject: "   ",
+          content: "Valid content",
+          reason: "announcement",
+          adminId: "admin-123",
+        })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Target, subject & content, reason are required",
+      });
+
+      await expect(
+        emailService.emailBlastService({
+          target: "ALL_USERS",
+          subject: "Valid subject",
+          content: "   ",
+          reason: "announcement",
+          adminId: "admin-123",
+        })
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Target, subject & content, reason are required",
+      });
+    });
   });
 });

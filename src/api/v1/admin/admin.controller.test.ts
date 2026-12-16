@@ -211,7 +211,7 @@ describe("Admin Controller", () => {
       expect(mockRes.status).toHaveBeenCalledWith(200);
     });
 
-    it("should return 400 for invalid role or date range", async () => {
+    it("should return 400 for invalid role, date format, or date range", async () => {
       mockReq.query = { role: "SUPERADMIN" };
       await adminController.listUsers(mockReq as Request, mockRes as Response);
       expect(mockRes.status).toHaveBeenCalledWith(400);
@@ -222,6 +222,40 @@ describe("Admin Controller", () => {
       await adminController.listUsers(mockReq as Request, mockRes as Response);
       expect(mockRes.status).toHaveBeenCalledWith(400);
       expect(adminService.listUsers).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+      mockReq.query = { fromDate: "2026-02-30" };
+      await adminController.listUsers(mockReq as Request, mockRes as Response);
+      expect(mockRes.status).toHaveBeenCalledWith(400);
+      expect(adminService.listUsers).not.toHaveBeenCalled();
+
+      vi.clearAllMocks();
+      mockReq.query = { fromDate: "2026" };
+      await adminController.listUsers(mockReq as Request, mockRes as Response);
+      expect(mockRes.status).toHaveBeenCalledWith(400);
+      expect(adminService.listUsers).not.toHaveBeenCalled();
+    });
+
+    it("should accept mixed IST date-only fromDate and ISO datetime toDate within same IST day", async () => {
+      (adminService.listUsers as any).mockResolvedValue({
+        users: [],
+        counts: { total: 0, totalClients: 0, totalTherapists: 0 },
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      });
+      mockReq.query = {
+        fromDate: "2026-12-09",
+        toDate: "2026-12-09T01:00:00+05:30",
+      };
+
+      await adminController.listUsers(mockReq as Request, mockRes as Response);
+
+      expect(adminService.listUsers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fromDate: "2026-12-09",
+          toDate: "2026-12-09T01:00:00+05:30",
+        })
+      );
+      expect(mockRes.status).toHaveBeenCalledWith(200);
     });
   });
 

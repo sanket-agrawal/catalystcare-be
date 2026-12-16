@@ -70,7 +70,10 @@ export const emailFromAddress = () => ({
   onboarding: { name: "CatalystCare Onboarding", email: "onboarding@catalystcare.in" },
   otpSending: { name: "CatalystCare", email: "noreply@catalystcare.in" },
   otpVerification: { name: "CatalystCare", email: "noreply@catalystcare.in" },
-  infoEmail: { name: "CatalystCare", email: "info@catalystcare.in" },
+  infoEmail: {
+    name: process.env.EMAIL_FROM_NAME?.trim() || "CatalystCare",
+    email: process.env.EMAIL_FROM_ADDRESS?.trim() || "info@catalystcare.in",
+  },
 });
 
 export const webinarEmailSubjects = (webinarTitle: string) => ({

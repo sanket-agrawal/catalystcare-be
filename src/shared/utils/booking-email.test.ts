@@ -18,11 +18,26 @@ vi.mock("../../infrastructure/queues", () => ({
 }));
 
 describe("booking-email utility", () => {
+  const originalEmailFromAddress = process.env.EMAIL_FROM_ADDRESS;
+  const originalEmailFromName = process.env.EMAIL_FROM_NAME;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    delete process.env.EMAIL_FROM_ADDRESS;
+    delete process.env.EMAIL_FROM_NAME;
   });
 
   afterEach(() => {
+    if (originalEmailFromAddress === undefined) {
+      delete process.env.EMAIL_FROM_ADDRESS;
+    } else {
+      process.env.EMAIL_FROM_ADDRESS = originalEmailFromAddress;
+    }
+    if (originalEmailFromName === undefined) {
+      delete process.env.EMAIL_FROM_NAME;
+    } else {
+      process.env.EMAIL_FROM_NAME = originalEmailFromName;
+    }
     vi.restoreAllMocks();
   });
 

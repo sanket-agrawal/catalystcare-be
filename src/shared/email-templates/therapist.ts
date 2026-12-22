@@ -177,8 +177,6 @@ export const therapistResubmissionTemplate = (therapistName: string) => {
 `;
 };
 
-
-
 export const therapistRescheduleRequestSubmittedTemplate = (
   therapistName: string,
   clientName: string,
@@ -284,6 +282,171 @@ export const therapistRescheduleRequestSubmittedTemplate = (
   </tr>
 </table>
 
+</body>
+</html>
+`;
+};
+
+export const therapistLevelIncreasedTemplate = (
+  therapistName: string,
+  newLevelName: string,
+  newCapFormatted: string,
+  currentPriceFormatted: string | null
+) => {
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Experience Level Updated</title>
+</head>
+<body style="margin:0; padding:0; font-family: Roboto, Arial, sans-serif; background-color:#f7f7f7;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f7f7f7; padding:30px 0;">
+  <tr>
+    <td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="background:#ffffff; border-radius:10px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.05);">
+        <tr>
+          <td align="center" style="background-color:#4f46e5; padding:20px;">
+            <h2 style="color:#ffffff; margin:0;">Your Session Price Cap Has Increased</h2>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:30px;">
+            <p style="font-size:15px; color:#444;">Hi <strong>${therapistName}</strong>,</p>
+            <p style="font-size:15px; color:#444; line-height:1.6;">
+              Congratulations! Your verified experience level on CatalystCare is now <strong>${newLevelName}</strong>.
+              Your maximum price for standard individual sessions has been raised to <strong>₹${newCapFormatted}</strong>.
+            </p>
+            ${
+              currentPriceFormatted
+                ? `<p style="font-size:15px; color:#444; line-height:1.6;">Your current session price remains unchanged at <strong>₹${currentPriceFormatted}</strong>. You may update it anytime from your profile settings.</p>`
+                : `<p style="font-size:15px; color:#444; line-height:1.6;">You may now set your session price anytime from your profile settings.</p>`
+            }
+            <p style="font-size:15px; color:#444; margin-top:24px;">Warm regards,<br /><strong>CatalystCare Team</strong></p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>
+`;
+};
+
+export const therapistLevelDecreasedPriceAdjustedTemplate = (
+  therapistName: string,
+  newLevelName: string,
+  oldPriceFormatted: string,
+  newPriceFormatted: string
+) => {
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Session Price Adjusted</title>
+</head>
+<body style="margin:0; padding:0; font-family: Roboto, Arial, sans-serif; background-color:#f7f7f7;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f7f7f7; padding:30px 0;">
+  <tr>
+    <td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="background:#ffffff; border-radius:10px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.05);">
+        <tr>
+          <td align="center" style="background-color:#4f46e5; padding:20px;">
+            <h2 style="color:#ffffff; margin:0;">Update to Your Experience Level & Price</h2>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:30px;">
+            <p style="font-size:15px; color:#444;">Hi <strong>${therapistName}</strong>,</p>
+            <p style="font-size:15px; color:#444; line-height:1.6;">
+              Following an admin review, your experience level is now <strong>${newLevelName}</strong>.
+              Because your previous session price was above the new cap, your listed price for new standard individual bookings has been adjusted:
+            </p>
+            <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb; border-radius:6px; margin:20px 0;">
+              <tr style="background:#f9fafb;">
+                <td style="padding:10px 14px; font-size:14px;"><strong>Previous Price</strong></td>
+                <td style="padding:10px 14px; font-size:14px;">₹${oldPriceFormatted}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 14px; font-size:14px;"><strong>New Price (Level Cap)</strong></td>
+                <td style="padding:10px 14px; font-size:14px;">₹${newPriceFormatted}</td>
+              </tr>
+            </table>
+            <p style="font-size:14px; color:#555; line-height:1.6;">
+              Existing bookings and purchased bundles keep their original price. If you believe this is an error, please reach out to our support team.
+            </p>
+            <p style="font-size:15px; color:#444; margin-top:24px;">Warm regards,<br /><strong>CatalystCare Team</strong></p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>
+`;
+};
+
+export const therapistPriceCapMigrationTemplate = (
+  therapistName: string,
+  levelName: string,
+  oldPriceFormatted: string,
+  newPriceFormatted: string
+) => {
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Session Price Updated</title>
+</head>
+<body style="margin:0; padding:0; font-family: Roboto, Arial, sans-serif; background-color:#f7f7f7;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f7f7f7; padding:30px 0;">
+  <tr>
+    <td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="background:#ffffff; border-radius:10px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.05);">
+        <tr>
+          <td align="center" style="background-color:#4f46e5; padding:20px;">
+            <h2 style="color:#ffffff; margin:0;">Update to Your Standard Session Price</h2>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:30px;">
+            <p style="font-size:15px; color:#444;">Hi <strong>${therapistName}</strong>,</p>
+            <p style="font-size:15px; color:#444; line-height:1.6;">
+              We've introduced experience-based price caps for standard individual therapy sessions on CatalystCare.
+              Based on your verified experience level (<strong>${levelName}</strong>), your listed price has been updated to the level cap:
+            </p>
+            <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb; border-radius:6px; margin:20px 0;">
+              <tr style="background:#f9fafb;">
+                <td style="padding:10px 14px; font-size:14px;"><strong>Experience Level</strong></td>
+                <td style="padding:10px 14px; font-size:14px;">${levelName}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 14px; font-size:14px;"><strong>Old Price</strong></td>
+                <td style="padding:10px 14px; font-size:14px;">₹${oldPriceFormatted}</td>
+              </tr>
+              <tr style="background:#f9fafb;">
+                <td style="padding:10px 14px; font-size:14px;"><strong>New Price</strong></td>
+                <td style="padding:10px 14px; font-size:14px;">₹${newPriceFormatted}</td>
+              </tr>
+            </table>
+            <p style="font-size:14px; color:#555; line-height:1.6;">
+              All existing bookings and purchased bundles retain their original price. The new price applies only to new bookings.
+              Please contact our support team if you have any questions about your experience level.
+            </p>
+            <p style="font-size:15px; color:#444; margin-top:24px;">Warm regards,<br /><strong>CatalystCare Team</strong></p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
 </body>
 </html>
 `;

@@ -21,6 +21,19 @@ import {
   adminTherapistResubmissionTemplate,
 } from "../../../shared/email-templates/admin";
 import { aiService, formatAiSummaryAsBullets } from "../ai/ai.service";
+import { getActivePricingConfig, mapLevelRow } from "../admin/pricing/pricing.service";
+import {
+  buildTherapistPricingInfo,
+  isPriceValidationFailure,
+  toNullableNumber,
+  validatePrice,
+} from "../../../shared/lib/pricing";
+
+export const normalizeOptionalLicenseNumber = (value: string | null | undefined): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
 
 export const therapistService = {
   async register(
@@ -61,18 +74,70 @@ export const therapistService = {
       const existing = await prisma.therapistProfile.findUnique({ where: { userId } });
       if (existing) throw new ApiError(409, "Therapist profile already exists for this user");
 
+      // Server-side price validation on onboarding: experience is unverified at registration
+      if (sessionFee !== undefined && sessionFee !== null && String(sessionFee).trim() !== "") {
+        const { levels, minSessionPrice } = await getActivePricingConfig();
+        const validation = validatePrice({
+          therapist: { verifiedYearsOfExperience: null },
+          price: sessionFee,
+          levels,
+          minSessionPrice,
+        });
+        if (isPriceValidationFailure(validation)) {
+          throw new ApiError(400, validation.message);
+        }
+      }
+
       const created = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        // Validate categories and subCategories existence
-        if (categories?.length) {
-          const count = await tx.category.count({ where: { id: { in: categories } } });
-          if (count !== categories.length)
-            throw new ApiError(400, "One or more categories not found");
+        // Validate categories and subCategories existence (accept DB UUIDs or curated slugs, deduplicated)
+        const uniqueCategories = categories?.length ? Array.from(new Set(categories)) : [];
+        const uniqueSubCategories = subCategories?.length ? Array.from(new Set(subCategories)) : [];
+
+        let resolvedCategoryIds: string[] = [];
+        if (uniqueCategories.length) {
+          const existingCats = await tx.category.findMany({
+            where: {
+              OR: [{ id: { in: uniqueCategories } }, { slug: { in: uniqueCategories } }],
+            },
+            select: { id: true, slug: true },
+          });
+          const catMap = new Map<string, string>();
+          for (const cat of existingCats) {
+            catMap.set(cat.id, cat.id);
+            if (cat.slug) catMap.set(cat.slug, cat.id);
+          }
+          const missingIds = uniqueCategories.filter((val) => !catMap.has(val));
+          if (missingIds.length) {
+            throw new ApiError(400, `One or more categories not found: ${missingIds.join(", ")}`);
+          }
+          resolvedCategoryIds = Array.from(
+            new Set(uniqueCategories.map((val) => catMap.get(val)!))
+          );
         }
 
-        if (subCategories?.length) {
-          const count = await tx.subCategory.count({ where: { id: { in: subCategories } } });
-          if (count !== subCategories.length)
-            throw new ApiError(400, "One or more subcategories not found");
+        let resolvedSubCategoryIds: string[] = [];
+        if (uniqueSubCategories.length) {
+          const existingSubs = await tx.subCategory.findMany({
+            where: {
+              OR: [{ id: { in: uniqueSubCategories } }, { slug: { in: uniqueSubCategories } }],
+            },
+            select: { id: true, slug: true },
+          });
+          const subMap = new Map<string, string>();
+          for (const sub of existingSubs) {
+            subMap.set(sub.id, sub.id);
+            if (sub.slug) subMap.set(sub.slug, sub.id);
+          }
+          const missingIds = uniqueSubCategories.filter((val) => !subMap.has(val));
+          if (missingIds.length) {
+            throw new ApiError(
+              400,
+              `One or more subcategories not found: ${missingIds.join(", ")}`
+            );
+          }
+          resolvedSubCategoryIds = Array.from(
+            new Set(uniqueSubCategories.map((val) => subMap.get(val)!))
+          );
         }
 
         const baseSlug = slugify(`${userName}-${lastName}`, { lower: true });
@@ -91,7 +156,7 @@ export const therapistService = {
             professionalTitle,
             highestQualification,
             graduationYear,
-            licenseNumber,
+            licenseNumber: normalizeOptionalLicenseNumber(licenseNumber),
             licensingAuthority,
             yearOfExperience,
             languageSpoken,
@@ -109,11 +174,11 @@ export const therapistService = {
             ethicalAndConfidentialityConsent,
             serviceAndPrivacyPolicyConsent,
             // relationships
-            categories: categories?.length
-              ? { connect: categories.map((id) => ({ id })) }
+            categories: resolvedCategoryIds.length
+              ? { connect: resolvedCategoryIds.map((id) => ({ id })) }
               : undefined,
-            subCategories: subCategories?.length
-              ? { connect: subCategories.map((id) => ({ id })) }
+            subCategories: resolvedSubCategoryIds.length
+              ? { connect: resolvedSubCategoryIds.map((id) => ({ id })) }
               : undefined,
             slug,
           },
@@ -163,6 +228,7 @@ export const therapistService = {
         include: {
           categories: true,
           subCategories: true,
+          experienceLevelOverride: true,
           user: {
             select: {
               profilePhoto: true,
@@ -173,7 +239,62 @@ export const therapistService = {
 
       if (!profile) throw new ApiError(404, "Therapist Profile not found");
 
-      return profile;
+      const { levels, minSessionPrice } = await getActivePricingConfig();
+      const pricing = buildTherapistPricingInfo(
+        {
+          id: profile.id,
+          verifiedYearsOfExperience: profile.verifiedYearsOfExperience,
+          experienceLevelOverride: profile.experienceLevelOverride
+            ? mapLevelRow(profile.experienceLevelOverride)
+            : null,
+          experienceLevelOverrideId: profile.experienceLevelOverrideId,
+          sessionFee: profile.sessionFee,
+          isPriceCapExempt: profile.isPriceCapExempt,
+          priceCapExemptReason: profile.priceCapExemptReason,
+        },
+        levels,
+        minSessionPrice
+      );
+
+      return { ...profile, pricing };
+    } catch (error) {
+      if (error instanceof ApiError) throw new ApiError(error.statusCode, error.message);
+      throw error;
+    }
+  },
+  async getPricingInfo(therapistId: string) {
+    try {
+      const profile = await prisma.therapistProfile.findUnique({
+        where: { id: therapistId },
+        select: {
+          id: true,
+          sessionFee: true,
+          verifiedYearsOfExperience: true,
+          experienceLevelOverrideId: true,
+          experienceLevelOverride: true,
+          isPriceCapExempt: true,
+          priceCapExemptReason: true,
+        },
+      });
+
+      if (!profile) throw new ApiError(404, "Therapist Profile not found");
+
+      const { levels, minSessionPrice } = await getActivePricingConfig();
+      return buildTherapistPricingInfo(
+        {
+          id: profile.id,
+          verifiedYearsOfExperience: profile.verifiedYearsOfExperience,
+          experienceLevelOverride: profile.experienceLevelOverride
+            ? mapLevelRow(profile.experienceLevelOverride)
+            : null,
+          experienceLevelOverrideId: profile.experienceLevelOverrideId,
+          sessionFee: profile.sessionFee,
+          isPriceCapExempt: profile.isPriceCapExempt,
+          priceCapExemptReason: profile.priceCapExemptReason,
+        },
+        levels,
+        minSessionPrice
+      );
     } catch (error) {
       if (error instanceof ApiError) throw new ApiError(error.statusCode, error.message);
       throw error;
@@ -453,7 +574,17 @@ export const therapistService = {
     try {
       const profile = await prisma.therapistProfile.findUnique({
         where: { id: therapistId },
-        select: { status: true },
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          sessionFee: true,
+          verifiedYearsOfExperience: true,
+          experienceLevelOverrideId: true,
+          experienceLevelOverride: true,
+          isPriceCapExempt: true,
+          priceCapExemptReason: true,
+        },
       });
 
       if (!profile) {
@@ -464,40 +595,133 @@ export const therapistService = {
         throw new ApiError(403, "Profile is under review and cannot be edited");
       }
 
-      return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        // Validate categories
-        if (data.categories?.length) {
-          const count = await tx.category.count({
-            where: { id: { in: data.categories } },
+      const oldPrice = toNullableNumber(profile.sessionFee);
+      const feeProvided = data.sessionFee !== undefined;
+      const incomingPrice = feeProvided ? toNullableNumber(data.sessionFee) : oldPrice;
+      const isPriceChanging = feeProvided && incomingPrice !== oldPrice;
+
+      let validatedPrice: number | null | undefined = undefined;
+      let priceNote: string | null = null;
+      let priceLogMeta: Prisma.InputJsonValue | undefined = undefined;
+
+      const { levels, minSessionPrice } = await getActivePricingConfig();
+
+      if (isPriceChanging) {
+        if (data.sessionFee === null) {
+          validatedPrice = null;
+        } else if (profile.isPriceCapExempt) {
+          if (incomingPrice === null || incomingPrice < 0) {
+            throw new ApiError(400, "Please enter a valid session price.");
+          }
+          validatedPrice = incomingPrice;
+          priceLogMeta = { isPriceCapExempt: true };
+        } else {
+          const validation = validatePrice({
+            therapist: {
+              id: profile.id,
+              verifiedYearsOfExperience: profile.verifiedYearsOfExperience,
+              experienceLevelOverride: profile.experienceLevelOverride
+                ? mapLevelRow(profile.experienceLevelOverride)
+                : null,
+              experienceLevelOverrideId: profile.experienceLevelOverrideId,
+              isPriceCapExempt: profile.isPriceCapExempt,
+            },
+            price: data.sessionFee,
+            levels,
+            minSessionPrice,
           });
-          if (count !== data.categories.length) {
-            throw new ApiError(400, "Invalid categories provided");
+
+          if (isPriceValidationFailure(validation)) {
+            throw new ApiError(400, validation.message);
+          }
+
+          validatedPrice = validation.price;
+          priceNote = validation.note;
+          priceLogMeta = {
+            level: validation.level.name,
+            cap: validation.level.maxPrice,
+            verifiedYearsOfExperience: toNullableNumber(profile.verifiedYearsOfExperience),
+            belowSuggestedRange: validation.belowSuggestedRange,
+          };
+        }
+      }
+
+      let resubmissionUser: { firstName: string; lastName: string; email: string } | null = null;
+
+      const updatedProfile = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const uniqueCategories = data.categories ? Array.from(new Set(data.categories)) : undefined;
+        const uniqueSubCategories = data.subCategories
+          ? Array.from(new Set(data.subCategories))
+          : undefined;
+
+        // Validate categories (accept DB UUIDs or curated slugs)
+        let resolvedCategoryIds: string[] | undefined;
+        if (uniqueCategories) {
+          resolvedCategoryIds = [];
+          if (uniqueCategories.length) {
+            const existingCats = await tx.category.findMany({
+              where: {
+                OR: [{ id: { in: uniqueCategories } }, { slug: { in: uniqueCategories } }],
+              },
+              select: { id: true, slug: true },
+            });
+            const catMap = new Map<string, string>();
+            for (const cat of existingCats) {
+              catMap.set(cat.id, cat.id);
+              if (cat.slug) catMap.set(cat.slug, cat.id);
+            }
+            const missingIds = uniqueCategories.filter((val) => !catMap.has(val));
+            if (missingIds.length) {
+              throw new ApiError(400, `Invalid categories provided: ${missingIds.join(", ")}`);
+            }
+            resolvedCategoryIds = Array.from(
+              new Set(uniqueCategories.map((val) => catMap.get(val)!))
+            );
           }
         }
 
-        // Validate subcategories
-        if (data.subCategories?.length) {
-          const count = await tx.subCategory.count({
-            where: { id: { in: data.subCategories } },
-          });
-          if (count !== data.subCategories.length) {
-            throw new ApiError(400, "Invalid subcategories provided");
+        // Validate subcategories (accept DB UUIDs or curated slugs)
+        let resolvedSubCategoryIds: string[] | undefined;
+        if (uniqueSubCategories) {
+          resolvedSubCategoryIds = [];
+          if (uniqueSubCategories.length) {
+            const existingSubs = await tx.subCategory.findMany({
+              where: {
+                OR: [{ id: { in: uniqueSubCategories } }, { slug: { in: uniqueSubCategories } }],
+              },
+              select: { id: true, slug: true },
+            });
+            const subMap = new Map<string, string>();
+            for (const sub of existingSubs) {
+              subMap.set(sub.id, sub.id);
+              if (sub.slug) subMap.set(sub.slug, sub.id);
+            }
+            const missingIds = uniqueSubCategories.filter((val) => !subMap.has(val));
+            if (missingIds.length) {
+              throw new ApiError(400, `Invalid subcategories provided: ${missingIds.join(", ")}`);
+            }
+            resolvedSubCategoryIds = Array.from(
+              new Set(uniqueSubCategories.map((val) => subMap.get(val)!))
+            );
           }
         }
 
-        const updatedProfile = await tx.therapistProfile.update({
+        const updated = await tx.therapistProfile.update({
           where: { id: therapistId },
           data: {
             professionalTitle: data.professionalTitle,
             highestQualification: data.highestQualification,
             graduationYear: data.graduationYear,
-            licenseNumber: data.licenseNumber,
+            licenseNumber:
+              data.licenseNumber !== undefined
+                ? normalizeOptionalLicenseNumber(data.licenseNumber)
+                : undefined,
             licensingAuthority: data.licensingAuthority,
             yearOfExperience: data.yearOfExperience,
             languageSpoken: data.languageSpoken,
             currentWorkspace: data.currentWorkspace,
             practiceType: data.practiceType,
-            sessionFee: data.sessionFee,
+            sessionFee: validatedPrice !== undefined ? validatedPrice : undefined,
             currency: data.currency,
             about: data.about,
             successStories: data.successStories,
@@ -506,12 +730,12 @@ export const therapistService = {
             governmentId: data.governmentId,
             addressProof: data.addressProof,
 
-            categories: data.categories
-              ? { set: data.categories.map((id) => ({ id })) }
+            categories: resolvedCategoryIds
+              ? { set: resolvedCategoryIds.map((id) => ({ id })) }
               : undefined,
 
-            subCategories: data.subCategories
-              ? { set: data.subCategories.map((id) => ({ id })) }
+            subCategories: resolvedSubCategoryIds
+              ? { set: resolvedSubCategoryIds.map((id) => ({ id })) }
               : undefined,
 
             // 🔁 Important rule
@@ -522,34 +746,83 @@ export const therapistService = {
           include: {
             categories: true,
             subCategories: true,
-            user: true,
+            experienceLevelOverride: true,
+            user: {
+              select: {
+                firstName: true,
+                lastName: true,
+                email: true,
+                profilePhoto: true,
+              },
+            },
           },
         });
 
-        if (updatedProfile.status === "PENDING") {
-          await emailQueue.add("therapistProfileResubmission", {
-            to: updatedProfile.user.email,
-            subject: emailSubjects().therapistProfileSubmissionAcknowledgement,
-            html: therapistResubmissionTemplate(
-              `${updatedProfile.user.firstName} ${updatedProfile.user.lastName}`
-            ),
-            sender: emailFromAddress().onboarding,
-          });
-
-          await emailQueue.add("therapistProfileResubmissionAdmin", {
-            to: "admin@catalystcare.in",
-            subject: emailSubjects().therapistProfileResubmissionAdmin,
-            html: adminTherapistResubmissionTemplate(
-              `${updatedProfile.user.firstName} ${updatedProfile.user.lastName}`,
-              updatedProfile.user.email
-            ),
-            sender: emailFromAddress().onboarding,
+        if (isPriceChanging && validatedPrice !== undefined && validatedPrice !== null) {
+          await tx.therapistPriceChangeLog.create({
+            data: {
+              therapistId,
+              oldPrice,
+              newPrice: validatedPrice,
+              changedById: profile.userId,
+              changedByRole: "THERAPIST",
+              reason: "therapist_update",
+              metadata: priceLogMeta,
+            },
           });
         }
 
-        return updatedProfile;
+        if (updated.status === "PENDING") {
+          resubmissionUser = updated.user;
+        }
+
+        return updated;
       });
-    } catch (error) {}
+
+      if (resubmissionUser) {
+        await emailQueue.add("therapistProfileResubmission", {
+          to: resubmissionUser.email,
+          subject: emailSubjects().therapistProfileSubmissionAcknowledgement,
+          html: therapistResubmissionTemplate(
+            `${resubmissionUser.firstName} ${resubmissionUser.lastName}`
+          ),
+          sender: emailFromAddress().onboarding,
+        });
+
+        await emailQueue.add("therapistProfileResubmissionAdmin", {
+          to: "admin@catalystcare.in",
+          subject: emailSubjects().therapistProfileResubmissionAdmin,
+          html: adminTherapistResubmissionTemplate(
+            `${resubmissionUser.firstName} ${resubmissionUser.lastName}`,
+            resubmissionUser.email
+          ),
+          sender: emailFromAddress().onboarding,
+        });
+      }
+
+      const pricing = buildTherapistPricingInfo(
+        {
+          id: updatedProfile.id,
+          verifiedYearsOfExperience: updatedProfile.verifiedYearsOfExperience,
+          experienceLevelOverride: updatedProfile.experienceLevelOverride
+            ? mapLevelRow(updatedProfile.experienceLevelOverride)
+            : null,
+          experienceLevelOverrideId: updatedProfile.experienceLevelOverrideId,
+          sessionFee: updatedProfile.sessionFee,
+          isPriceCapExempt: updatedProfile.isPriceCapExempt,
+          priceCapExemptReason: updatedProfile.priceCapExemptReason,
+        },
+        levels,
+        minSessionPrice
+      );
+
+      return { ...updatedProfile, pricing, priceNote };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw new ApiError(error.statusCode, error.message);
+      }
+      throw error;
+    }
   },
   async pendingList(therapistId: string) {
     try {

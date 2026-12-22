@@ -48,6 +48,9 @@ export const emailSubjects = (
     ? `New Slots Available for Dr. ${therapistName} - CatalystCare ✔`
     : "New Slots Available - CatalystCare ✔",
   homeworkAssigned: "New Homework Assigned for Your Therapy Session - CatalystCare",
+  therapistPriceLevelUp: "Your Experience Level & Session Price Cap Increased - CatalystCare",
+  therapistPriceLevelDown: "Update to Your Experience Level & Session Price - CatalystCare",
+  therapistPriceCapMigration: "Update to Your Standard Session Price - CatalystCare",
 });
 
 export const programSlotBookingSubjects = (
@@ -66,15 +69,19 @@ export const therapistSessionSubjects = (therapistName?: string, clientName?: st
   therapistNotification: "Your Reschedule Request Has Been Submitted - CatalystCare",
 });
 
-export const emailFromAddress = () => ({
-  onboarding: { name: "CatalystCare Onboarding", email: "onboarding@catalystcare.in" },
-  otpSending: { name: "CatalystCare", email: "noreply@catalystcare.in" },
-  otpVerification: { name: "CatalystCare", email: "noreply@catalystcare.in" },
-  infoEmail: {
-    name: process.env.EMAIL_FROM_NAME?.trim() || "CatalystCare",
-    email: process.env.EMAIL_FROM_ADDRESS?.trim() || "info@catalystcare.in",
-  },
-});
+export const emailFromAddress = () => {
+  const otpEmail = process.env.EMAIL_OTP_FROM_ADDRESS?.trim() || "noreply@catalystcare.in";
+
+  return {
+    onboarding: { name: "CatalystCare Onboarding", email: "onboarding@catalystcare.in" },
+    otpSending: { name: "CatalystCare", email: otpEmail },
+    otpVerification: { name: "CatalystCare", email: otpEmail },
+    infoEmail: {
+      name: process.env.EMAIL_FROM_NAME?.trim() || "CatalystCare",
+      email: process.env.EMAIL_FROM_ADDRESS?.trim() || "info@catalystcare.in",
+    },
+  };
+};
 
 export const webinarEmailSubjects = (webinarTitle: string) => ({
   clinetRegistrationConfirmation: `Your Registration for ${webinarTitle} is Confirmed - CatalystCare ✔`,

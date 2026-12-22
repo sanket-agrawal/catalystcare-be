@@ -7,9 +7,29 @@ import {
   getBookingDetailsForTherapist,
 } from "./therapist.service";
 
+const PROTECTED_EXPERIENCE_FIELDS = [
+  "verifiedYearsOfExperience",
+  "verified_years_of_experience",
+  "experienceVerifiedAt",
+  "experienceVerifiedById",
+  "experienceLevelOverrideId",
+  "isPriceCapExempt",
+  "priceCapExemptReason",
+];
+
+function assertNoProtectedExperienceFields(body: Record<string, unknown> | undefined) {
+  if (!body || typeof body !== "object") return;
+  for (const key of PROTECTED_EXPERIENCE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined) {
+      throw new ApiError(403, `Therapists cannot modify ${key}.`);
+    }
+  }
+}
+
 export const therapistController = {
   async registeration(req: Request, res: Response) {
     try {
+      assertNoProtectedExperienceFields(req.body);
       const therapist = await therapistService.register(
         req.user.id,
         req.body,
@@ -40,6 +60,22 @@ export const therapistController = {
         res.status(error.statusCode).json(new ApiResponse(false, error.statusCode, error.message));
       } else {
         res.status(400).json(new ApiResponse(false, 400, "Internal Server Error"));
+      }
+    }
+  },
+  async pricingInfo(req: Request, res: Response) {
+    try {
+      const { therapistProfileId } = req.user;
+      const pricing = await therapistService.getPricingInfo(therapistProfileId);
+      res
+        .status(200)
+        .json(new ApiResponse(true, 200, "Therapist pricing info fetched successfully", pricing));
+    } catch (error) {
+      console.log("Error fetching therapist pricing info", error);
+      if (error instanceof ApiError) {
+        res.status(error.statusCode).json(new ApiResponse(false, error.statusCode, error.message));
+      } else {
+        res.status(500).json(new ApiResponse(false, 500, "Internal Server Error"));
       }
     }
   },
@@ -113,6 +149,7 @@ export const therapistController = {
   async updateTherapistProfile(req: Request, res: Response) {
     {
       try {
+        assertNoProtectedExperienceFields(req.body);
         const { therapistProfileId } = req.user;
         const updatedProfile = await therapistService.updateTherapistProfile(
           therapistProfileId,

@@ -21,6 +21,12 @@ router.post(
 router.use("/availability", authenticate, authorizeRoles("THERAPIST"), availabilityRoutes);
 router.get("/profile", authenticate, authorizeRoles("THERAPIST"), therapistController.profile);
 router.get(
+  "/pricing-info",
+  authenticate,
+  authorizeRoles("THERAPIST"),
+  therapistController.pricingInfo
+);
+router.get(
   "/bookings",
   authenticate,
   authorizeRoles("THERAPIST"),

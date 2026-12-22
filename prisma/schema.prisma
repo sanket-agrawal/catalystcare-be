@@ -59,6 +59,8 @@ model User {
   
   slotNotificationRequests SlotNotificationRequest[]
 
+  platformSettingsUpdated  PlatformSetting[] @relation("AdminPlatformSettings")
+
   @@map("users")
   @@index([email])
 }
@@ -187,7 +189,7 @@ model TherapistProfile {
   professionalTitle                    String            @map("professional_title")
   highestQualification                 String            @map("highest_qualification")
   graduationYear                       String            @map("graduation_year")
-  licenseNumber                        String            @map("license_number")
+  licenseNumber                        String?           @map("license_number")
   licensingAuthority                   String            @map("licensing_authority")
   yearOfExperience                     String            @map("year_of_experience")  
   languageSpoken                       String[]          @map("language_spoken")
@@ -265,6 +267,16 @@ model TherapistProfile {
   sessionNotes                        SessionNote[]
 
   wcvLeads                            WcvLead[]
+
+  // Experience-based pricing
+  verifiedYearsOfExperience            Decimal?               @db.Decimal(5, 2) @map("verified_years_of_experience")
+  experienceVerifiedAt                 DateTime?              @map("experience_verified_at")
+  experienceVerifiedById               String?                @map("experience_verified_by_id")
+  experienceLevelOverrideId            String?                @map("experience_level_override_id")
+  experienceLevelOverride              ExperiencePriceLevel?  @relation("AdminExperienceLevelOverride", fields: [experienceLevelOverrideId], references: [id], onDelete: SetNull)
+  isPriceCapExempt                     Boolean                @default(false) @map("is_price_cap_exempt")
+  priceCapExemptReason                 String?                @map("price_cap_exempt_reason")
+  priceChangeLogs                      TherapistPriceChangeLog[]
 
   @@map("therapist_profiles")
 }
@@ -1510,4 +1522,53 @@ model WcvLead {
   @@index([email])
   @@index([createdAt])
   @@map("wcv_leads")
+}
+
+// ─── EXPERIENCE-BASED PRICING MODELS ──────────────────────────
+
+model ExperiencePriceLevel {
+  id                 String             @id @default(uuid())
+  name               String             @unique
+  slug               String             @unique
+  minYears           Int                @map("min_years")
+  maxYears           Int?               @map("max_years")
+  suggestedMin       Decimal?           @db.Decimal(10, 2) @map("suggested_min")
+  maxPrice           Decimal            @db.Decimal(10, 2) @map("max_price")
+  isActive           Boolean            @default(true) @map("is_active")
+  sortOrder          Int                @default(0) @map("sort_order")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  therapistOverrides TherapistProfile[] @relation("AdminExperienceLevelOverride")
+
+  @@index([isActive, minYears])
+  @@map("experience_price_levels")
+}
+
+model PlatformSetting {
+  key         String   @id
+  value       String
+  description String?
+  updatedById String?  @map("updated_by_id")
+  updatedBy   User?    @relation("AdminPlatformSettings", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
+model TherapistPriceChangeLog {
+  id            String           @id @default(uuid())
+  therapistId   String           @map("therapist_id")
+  therapist     TherapistProfile @relation(fields: [therapistId], references: [id], onDelete: Cascade)
+  oldPrice      Decimal?         @db.Decimal(10, 2) @map("old_price")
+  newPrice      Decimal          @db.Decimal(10, 2) @map("new_price")
+  changedById   String?          @map("changed_by_id")
+  changedByRole String           @map("changed_by_role")
+  reason        String
+  metadata      Json?
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  @@index([therapistId, createdAt])
+  @@index([reason, createdAt])
+  @@map("therapist_price_change_logs")
 }

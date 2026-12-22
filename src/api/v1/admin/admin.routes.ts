@@ -12,6 +12,7 @@ import slotRoutes from "./slots/slot.route";
 import webinarRoutes from "./webinars/webinar.routes";
 import organizationRoutes from "./organization/index";
 import couponRoutes from "./coupons/coupon.routes";
+import pricingRoutes from "./pricing/pricing.routes";
 
 const router = express.Router();
 
@@ -107,5 +108,7 @@ router.use("/webinars", authenticate, authorizeRoles("ADMIN"), webinarRoutes);
 router.use("/organizations", authenticate, authorizeRoles("ADMIN"), organizationRoutes);
 
 router.use("/coupons", authenticate, authorizeRoles("ADMIN"), couponRoutes);
+
+router.use("/pricing", authenticate, authorizeRoles("ADMIN"), pricingRoutes);
 
 export default router;

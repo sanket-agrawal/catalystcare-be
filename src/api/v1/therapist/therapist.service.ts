@@ -157,7 +157,7 @@ export const therapistService = {
             highestQualification,
             graduationYear,
             licenseNumber: normalizeOptionalLicenseNumber(licenseNumber),
-            licensingAuthority,
+            licensingAuthority: normalizeOptionalLicenseNumber(licensingAuthority),
             yearOfExperience,
             languageSpoken,
             currentWorkspace,
@@ -716,7 +716,10 @@ export const therapistService = {
               data.licenseNumber !== undefined
                 ? normalizeOptionalLicenseNumber(data.licenseNumber)
                 : undefined,
-            licensingAuthority: data.licensingAuthority,
+            licensingAuthority:
+              data.licensingAuthority !== undefined
+                ? normalizeOptionalLicenseNumber(data.licensingAuthority)
+                : undefined,
             yearOfExperience: data.yearOfExperience,
             languageSpoken: data.languageSpoken,
             currentWorkspace: data.currentWorkspace,

@@ -285,3 +285,216 @@ describe("optional licenseNumber", () => {
     });
   });
 });
+
+describe("optional licensingAuthority", () => {
+  const withoutLicensingAuthority = {
+    professionalTitle: baseRegisterPayload.professionalTitle,
+    highestQualification: baseRegisterPayload.highestQualification,
+    graduationYear: baseRegisterPayload.graduationYear,
+    yearOfExperience: baseRegisterPayload.yearOfExperience,
+    languageSpoken: baseRegisterPayload.languageSpoken,
+    currentWorkspace: baseRegisterPayload.currentWorkspace,
+    practiceType: baseRegisterPayload.practiceType,
+    currency: baseRegisterPayload.currency,
+    categories: baseRegisterPayload.categories,
+    subCategories: baseRegisterPayload.subCategories,
+    registrationCert: baseRegisterPayload.registrationCert,
+    degreeCert: baseRegisterPayload.degreeCert,
+    governmentId: baseRegisterPayload.governmentId,
+    addressProof: baseRegisterPayload.addressProof,
+    geniuneDocumentConsent: baseRegisterPayload.geniuneDocumentConsent,
+    ethicalAndConfidentialityConsent: baseRegisterPayload.ethicalAndConfidentialityConsent,
+    serviceAndPrivacyPolicyConsent: baseRegisterPayload.serviceAndPrivacyPolicyConsent,
+    profilePhoto: baseRegisterPayload.profilePhoto,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (prisma.experiencePriceLevel.findMany as any).mockResolvedValue(LEVELS);
+    (prisma.platformSetting.findUnique as any).mockResolvedValue({
+      key: "min_session_price",
+      value: "499",
+    });
+  });
+
+  describe("TherapistRegisterBody Zod schema", () => {
+    it("accepts omitted licensingAuthority and normalizes to null", () => {
+      const parsed = TherapistRegisterBody.parse(withoutLicensingAuthority);
+      expect(parsed.licensingAuthority).toBeNull();
+    });
+
+    it("normalizes null, empty string, and whitespace-only string to null", () => {
+      expect(
+        TherapistRegisterBody.parse({ ...withoutLicensingAuthority, licensingAuthority: null })
+          .licensingAuthority
+      ).toBeNull();
+      expect(
+        TherapistRegisterBody.parse({ ...withoutLicensingAuthority, licensingAuthority: "" })
+          .licensingAuthority
+      ).toBeNull();
+      expect(
+        TherapistRegisterBody.parse({ ...withoutLicensingAuthority, licensingAuthority: "   " })
+          .licensingAuthority
+      ).toBeNull();
+    });
+
+    it("trims non-empty licensingAuthority", () => {
+      const parsed = TherapistRegisterBody.parse({
+        ...withoutLicensingAuthority,
+        licensingAuthority: "  RCI India  ",
+      });
+      expect(parsed.licensingAuthority).toBe("RCI India");
+    });
+
+    it("rejects non-string non-null licensingAuthority", () => {
+      expect(() =>
+        TherapistRegisterBody.parse({ ...withoutLicensingAuthority, licensingAuthority: 123 })
+      ).toThrow();
+    });
+  });
+
+  describe("therapistService.register", () => {
+    it.each([
+      ["omitted", undefined],
+      ["null", null],
+      ["empty string", ""],
+      ["whitespace-only string", "   "],
+    ])("normalizes %s licensingAuthority to null", async (_label, inputValue) => {
+      (prisma.therapistProfile.findUnique as any).mockResolvedValue(null);
+      (prisma.therapistProfile.create as any).mockResolvedValue({
+        id: "t-1",
+        licensingAuthority: null,
+      });
+
+      const payload =
+        inputValue === undefined
+          ? withoutLicensingAuthority
+          : { ...withoutLicensingAuthority, licensingAuthority: inputValue };
+
+      await therapistService.register("user-1", payload, "t1@example.com", "A", "B");
+
+      expect(prisma.therapistProfile.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ licensingAuthority: null }),
+        })
+      );
+    });
+
+    it("saves trimmed non-empty licensingAuthority", async () => {
+      (prisma.therapistProfile.findUnique as any).mockResolvedValue(null);
+      (prisma.therapistProfile.create as any).mockResolvedValue({
+        id: "t-2",
+        licensingAuthority: "RCI",
+      });
+
+      await therapistService.register(
+        "user-2",
+        { ...withoutLicensingAuthority, licensingAuthority: "  RCI  " },
+        "t2@example.com",
+        "A",
+        "B"
+      );
+
+      expect(prisma.therapistProfile.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ licensingAuthority: "RCI" }),
+        })
+      );
+    });
+  });
+
+  describe("therapistService.updateTherapistProfile", () => {
+    const existingProfile = {
+      id: "t-1",
+      userId: "u-1",
+      status: "APPROVED",
+      licensingAuthority: "RCI",
+      sessionFee: "700",
+      verifiedYearsOfExperience: null,
+      experienceLevelOverrideId: null,
+      experienceLevelOverride: null,
+      isPriceCapExempt: false,
+      priceCapExemptReason: null,
+    };
+
+    const returnedProfile = {
+      ...existingProfile,
+      categories: [],
+      subCategories: [],
+      user: { firstName: "A", lastName: "B", email: "t@example.com", profilePhoto: null },
+    };
+
+    it("preserves existing licensingAuthority when omitted", async () => {
+      (prisma.therapistProfile.findUnique as any).mockResolvedValue(existingProfile);
+      (prisma.therapistProfile.update as any).mockResolvedValue(returnedProfile);
+
+      await therapistService.updateTherapistProfile("t-1", { about: "Updated bio" });
+
+      expect(prisma.therapistProfile.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ licensingAuthority: undefined }),
+        })
+      );
+    });
+
+    it.each([
+      ["empty string", ""],
+      ["whitespace-only string", "   "],
+      ["null", null],
+    ])("clears licensingAuthority to null when updated with %s", async (_label, inputValue) => {
+      (prisma.therapistProfile.findUnique as any).mockResolvedValue(existingProfile);
+      (prisma.therapistProfile.update as any).mockResolvedValue({
+        ...returnedProfile,
+        licensingAuthority: null,
+      });
+
+      await therapistService.updateTherapistProfile("t-1", { licensingAuthority: inputValue });
+
+      expect(prisma.therapistProfile.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ licensingAuthority: null }),
+        })
+      );
+    });
+
+    it("trims and updates non-empty licensingAuthority", async () => {
+      (prisma.therapistProfile.findUnique as any).mockResolvedValue(existingProfile);
+      (prisma.therapistProfile.update as any).mockResolvedValue({
+        ...returnedProfile,
+        licensingAuthority: "NIMHANS",
+      });
+
+      await therapistService.updateTherapistProfile("t-1", {
+        licensingAuthority: "  NIMHANS  ",
+      });
+
+      expect(prisma.therapistProfile.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ licensingAuthority: "NIMHANS" }),
+        })
+      );
+    });
+  });
+
+  describe("therapistService.profile", () => {
+    it("returns profile cleanly when licensingAuthority is null", async () => {
+      (prisma.therapistProfile.findUnique as any).mockResolvedValue({
+        id: "t-1",
+        licenseNumber: null,
+        licensingAuthority: null,
+        sessionFee: null,
+        verifiedYearsOfExperience: null,
+        experienceLevelOverrideId: null,
+        experienceLevelOverride: null,
+        isPriceCapExempt: false,
+        priceCapExemptReason: null,
+        categories: [],
+        subCategories: [],
+        user: { profilePhoto: null },
+      });
+
+      const result = await therapistService.profile("t-1");
+      expect(result.licensingAuthority).toBeNull();
+    });
+  });
+});

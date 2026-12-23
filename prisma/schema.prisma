@@ -190,7 +190,7 @@ model TherapistProfile {
   highestQualification                 String            @map("highest_qualification")
   graduationYear                       String            @map("graduation_year")
   licenseNumber                        String?           @map("license_number")
-  licensingAuthority                   String            @map("licensing_authority")
+  licensingAuthority                   String?           @map("licensing_authority")
   yearOfExperience                     String            @map("year_of_experience")  
   languageSpoken                       String[]          @map("language_spoken")
   currentWorkspace                     String            @map("current_workspace")

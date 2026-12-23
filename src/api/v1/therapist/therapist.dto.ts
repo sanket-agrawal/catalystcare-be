@@ -1,19 +1,21 @@
 // validation/therapist.schema.ts
 import { z } from "zod";
 
+const optionalTrimmedString = z
+  .union([z.string(), z.null()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined || val === null) return null;
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  });
+
 export const TherapistRegisterBody = z.object({
   professionalTitle: z.string().min(1),
   highestQualification: z.string().min(1),
   graduationYear: z.string().regex(/^\d{4}$/, "graduationYear must be YYYY"),
-  licenseNumber: z
-    .union([z.string(), z.null()])
-    .optional()
-    .transform((val) => {
-      if (val === undefined || val === null) return null;
-      const trimmed = val.trim();
-      return trimmed.length > 0 ? trimmed : null;
-    }),
-  licensingAuthority: z.string(),
+  licenseNumber: optionalTrimmedString,
+  licensingAuthority: optionalTrimmedString,
   yearOfExperience: z.string(),
   languageSpoken: z.array(z.string().min(1)).nonempty(),
   currentWorkspace: z.string().min(1),
@@ -55,7 +57,7 @@ export interface TherapistProfileUpdatDTO {
   highestQualification?: string;
   graduationYear?: string;
   licenseNumber?: string | null;
-  licensingAuthority?: string;
+  licensingAuthority?: string | null;
   yearOfExperience?: string;
   languageSpoken?: string[];
   currentWorkspace?: string;
@@ -72,7 +74,11 @@ export interface TherapistProfileUpdatDTO {
   addressProof?: string;
 }
 
-export type TherapistRegisterDTO = Omit<z.infer<typeof TherapistRegisterBody>, "licenseNumber"> & {
+export type TherapistRegisterDTO = Omit<
+  z.infer<typeof TherapistRegisterBody>,
+  "licenseNumber" | "licensingAuthority"
+> & {
   licenseNumber?: string | null;
+  licensingAuthority?: string | null;
 };
 export type UpiVpaDTO = z.infer<typeof upiVpaSchema>;
